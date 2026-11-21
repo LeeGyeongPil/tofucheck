@@ -1,0 +1,4 @@
+/home/user/plot.py:9: UserWarning: Glyph 23130 missing from current font.
+  font.set_text(s, 0.0, flags=flags)
+/home/user/plot.py:9: UserWarning: Glyph 23130 missing from current font.
+  font.draw_glyphs_to_bitmap(antialiased=get_option("text.antialiased"))

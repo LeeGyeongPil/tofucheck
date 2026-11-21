@@ -1,0 +1,6 @@
+/tmp/chart.py:14: UserWarning: Glyph 47588 (\N{HANGUL SYLLABLE MAE}) missing from font(s) DejaVu Sans.
+  fig.savefig("chart.png")
+/tmp/chart.py:14: UserWarning: Glyph 52636 (\N{HANGUL SYLLABLE CHUL}) missing from font(s) DejaVu Sans.
+  fig.savefig("chart.png")
+/tmp/chart.py:14: UserWarning: Glyph 9312 (\N{CIRCLED DIGIT ONE}) missing from font(s) DejaVu Sans, Fixture Latin.
+  fig.savefig("chart.png")

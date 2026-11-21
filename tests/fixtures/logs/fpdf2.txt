@@ -1,0 +1,1 @@
+WARNING:fpdf.output:Font MPDFAA+FixtureLatin is missing the following glyphs: '매' (\ub9e4), '출' (\ucd9c), '①' (\u2460), 'Ａ' (\uff21), 'Ｂ' (\uff22)
