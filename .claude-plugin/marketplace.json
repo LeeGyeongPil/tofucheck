@@ -1,0 +1,12 @@
+{
+  "name": "tofucheck-skill",
+  "owner": {"name": "LeeGyeongPil"},
+  "description": "Agent skill that finds missing glyphs (tofu boxes) from font cmap tables and verifies rendered PDFs.",
+  "plugins": [
+    {
+      "name": "tofucheck",
+      "source": "./",
+      "description": "Finds missing glyphs (tofu boxes) by reading font cmap tables, picks fonts that really cover your text, and verifies PDFs and logs after rendering."
+    }
+  ]
+}
