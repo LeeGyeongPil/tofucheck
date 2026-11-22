@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-11-22
+
+### Added
+- `fontcover.py --format full`: every font that draws the whole text alone, one `<font file> <face>` per line.
+- `fontindex.py --format unreadable`: lists the files in the font folders that could not be read as fonts.
+- `reportlab_cmap`: the reportlab limit entry now names the cmap-table rule that decides which TTF faces reportlab can use.
+
+### Changed
+- CI: one Ubuntu job with a pinned uv and Python 3.12 runs the full test suite, the Python 3.9 byte-parity check, `--help` of every script, `skills-ref validate` and the plugin manifest check; the workflow has read-only permissions and cancels superseded runs.
+- README: the verified-behavior table shows the latest evaluation (broken-script check 5/5); the development section explains that `-q` is already set in `pyproject.toml`.
+
 ## [0.1.0] - 2026-11-21
 
 ### Added
@@ -26,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The scripts now run on a bare `python3`: font tables are read with a built-in standard-library parser (`_sfnt.py`) and PDFs with a built-in reader (`_minipdf.py`). `fontTools` and `pypdf` are not used at run time (tests still use them to build fixtures and to cross-check the built-in readers).
 - SKILL.md is shorter: run the scripts from the user's project folder by their absolute path, which command comes first, which JSON field answers which question, and what to report when a script fails.
 - The scripts stop with exit 2 when the current folder is the skill folder or inside it (`error: run the scripts from the user's project folder, not from the skill folder …`), because relative paths would then point into the skill folder.
-- Evaluation set: five task cases (broken fonts, faces and names for reportlab, PDF boxes, lost characters) built on the brand fixtures; every task grader reads the answer file the prompt names, in the simple format the prompt asks for.
+- Evaluation set: five task cases (broken fonts, faces and names for reportlab, PDF boxes, lost characters) in `evals/fixtures/<case>/`, each stacking several independent traps; every task grader reads the answer file the prompt names, in the simple format the prompt asks for.
 - Errors in a non-English locale print the localized `error:` line followed by the same line in English, so logs and agents can always match it.
 - `error: not a font file` now says why the file was rejected (bad header, damaged data) and what to pass instead.
 - With `--out FILE` and JSON output, a failed run writes a `tofucheck.error/1` report (`code`, English `message`, `details`) to that file instead of leaving an old result in place. stdout stays empty.
