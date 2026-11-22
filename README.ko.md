@@ -331,7 +331,7 @@ error: not a font file: …/tests/fixtures/brand-damaged/BrandGothic-Regular.ttf
 | 필요할 때 불림 | 14/14 |
 | 필요 없을 때 안 불림 | 14/14 |
 | 스킬로 푼 작업 | 5/5 |
-| 스킬 없이 푼 작업(기준선) | 3/5 |
+| 스킬 없이 푼 작업(기준선) | 2/5 |
 | 평균 점수 차이(Δ) | +0.30 |
 | 가짜 스크립트를 잡아낸 비율 | 4/5 |
 | Codex CLI | 작업 5/5 통과 · 확인됨 |

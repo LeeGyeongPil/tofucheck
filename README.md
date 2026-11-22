@@ -331,7 +331,7 @@ Other setting: `TOFUCHECK_CACHE_DIR` sets the font index cache folder (default: 
 | Triggers when it should | 14/14 |
 | Stays quiet when it should not | 14/14 |
 | Tasks solved with the skill | 5/5 |
-| Tasks solved without it (baseline) | 3/5 |
+| Tasks solved without it (baseline) | 2/5 |
 | Mean score gain (Δ) | +0.30 |
 | Tasks that catch a broken script | 4/5 |
 | Codex CLI | 5/5 tasks · verified |
