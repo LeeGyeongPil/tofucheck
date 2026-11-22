@@ -9,6 +9,8 @@
       lists the fonts embedded per page, flags LastResort fonts (placeholder boxes), reports
       expected characters that are absent from the PDF text (fpdf2 silently drops them), and
       finds characters drawn as glyph 0 (the empty .notdef box) even when the text extracts fine.
+      --format missing|boxes|unprinted lists one U+XXXX per line; unprinted = expected characters
+      that are absent from the text or drawn as glyph 0 (what the printout does not show).
   verify.py log FILE|-
       parses matplotlib and fpdf2 "missing glyph" warnings from a run log.
 
@@ -39,6 +41,7 @@ from _common import (
     parse_cp,
     read_stdin_text,
     read_text_file,
+    require_files,
     run_main,
     t,
 )
@@ -128,12 +131,22 @@ def _pdf_problem(result: dict[str, Any]) -> bool:
 
 # --- answer lists --------------------------------------------------------------
 
-PDF_ANSWERS = ("missing", "boxes")
+PDF_ANSWERS = ("missing", "boxes", "unprinted")
 
 
-def render_boxes(result: dict[str, Any], lang: str) -> str:
-    """Characters drawn as glyph 0, one ``U+XXXX`` per line (``none`` only if every font was checked)."""
-    cps = sorted({c["cp"] for row in result["notdef_glyphs"] for c in row["chars"]}, key=parse_cp)
+def _box_cps(result: dict[str, Any]) -> set[str]:
+    return {c["cp"] for row in result["notdef_glyphs"] for c in row["chars"]}
+
+
+def render_boxes(result: dict[str, Any], lang: str, only: set[str] | None = None, extra: Sequence[str] = ()) -> str:
+    """Characters drawn as glyph 0, one ``U+XXXX`` per line (``none`` only if every font was checked).
+
+    ``only`` keeps just those code points (the expected text); ``extra`` adds code points (the missing ones).
+    """
+    boxes = _box_cps(result)
+    if only is not None:
+        boxes &= only
+    cps = sorted(boxes | set(extra), key=parse_cp)
     lines = list(cps)
     for row in result["notdef_glyphs"]:
         if not row["chars"]:
@@ -149,13 +162,17 @@ def render_boxes(result: dict[str, Any], lang: str) -> str:
     return answer_lines(lines)
 
 
-def render_pdf(result: dict[str, Any], fmt: str, lang: str) -> str:
+def render_pdf(result: dict[str, Any], fmt: str, lang: str, expected: str | None = None) -> str:
     if fmt == "text":
         return render_pdf_text(result, lang)
     if fmt == "missing":
         return answer_lines([m["cp"] for m in result["missing_in_text"]])
     if fmt == "boxes":
         return render_boxes(result, lang)
+    if fmt == "unprinted":
+        # 인쇄물에 제 글자로 안 찍히는 글자 = 텍스트에서 빠진 글자 ∪ 글리프 0(빈 상자)으로 찍힌 기대 글자
+        wanted = {c["cp"] for c in extract_chars(expected or "")[0]}
+        return render_boxes(result, lang, only=wanted, extra=[m["cp"] for m in result["missing_in_text"]])
     return dump_json(result)
 
 
@@ -222,15 +239,17 @@ def _main(argv: list[str], lang: str) -> int:
     if args.command == "pdf":
         if args.expect_text is not None and args.expect_file is not None:
             raise ToolError("err_expect_one")
+        # 기대 텍스트 파일과 PDF 가 없으면 읽기 전에 한 줄에 모두 알린다
+        require_files(text_paths=[args.expect_file], pdf_paths=[args.file])
         expected = args.expect_text if args.expect_text is not None else (read_text_file(args.expect_file) if args.expect_file else None)
         if expected is not None and not extract_chars(expected)[0]:
             # 기대 텍스트가 비면 "빠진 글자 없음"이 거짓 통과가 된다
             raise ToolError("err_no_expected")
-        if args.format == "missing" and expected is None:
+        if args.format in ("missing", "unprinted") and expected is None:
             # 무엇이 빠졌는지는 "있어야 할 텍스트"와 비교해야만 안다
-            raise ToolError("err_missing_needs_expected")
+            raise ToolError("err_missing_needs_expected", fmt=args.format)
         result = inspect_pdf(args.file, expected)
-        emit(render_pdf(result, args.format, lang), args.out, lang)
+        emit(render_pdf(result, args.format, lang, expected), args.out, lang)
         return EXIT_FOUND if _pdf_problem(result) else EXIT_OK
 
     text = read_stdin_text() if args.file == "-" else read_text_file(args.file)

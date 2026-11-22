@@ -194,6 +194,28 @@ def parse_font_spec(spec: str) -> tuple[str, int | None]:
     return spec, None
 
 
+def require_files(
+    text_paths: Sequence[str | None] = (),
+    pdf_paths: Sequence[str | None] = (),
+    font_specs: Sequence[str] = (),
+) -> None:
+    """Check every input file before any work starts; name all missing ones on one line.
+
+    Order: text files, then PDFs, then fonts, each group in argument order (``PATH:FACE`` is
+    reported as ``PATH``). One missing path gives exactly the old single-file message, so
+    ``error: file not found: <path>`` stays the line to match. ``None`` and ``-`` (stdin) are skipped.
+    """
+    # 에이전트가 첫 오류만 보고 디스크를 뒤지다 다시 실행하는 일을 막는다: 없는 입력을 한 번에 모두 알린다
+    wanted = [p for p in (*text_paths, *pdf_paths) if p and p != "-"]
+    wanted += [parse_font_spec(spec)[0] for spec in font_specs]
+    missing: list[str] = []
+    for path in wanted:
+        if path not in missing and not Path(path).is_file():
+            missing.append(path)
+    if missing:
+        raise ToolError("err_file_not_found", path=", ".join(missing))
+
+
 # --- output ------------------------------------------------------------------
 
 _PAIR_RE = re.compile(r"\[\n\s+(-?\d+),\n\s+(-?\d+)\n\s+\]")

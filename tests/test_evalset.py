@@ -283,7 +283,9 @@ def test_the_json_fields_skill_md_names_give_the_same_answer(tmp_path):
         values = {
             "task-names-reportlab": lambda: [u["cp"] for u in data["uncovered"]],
             "task-faces-reportlab": lambda: [f"{rel(f['path'])} {f['face']}" for f in data["full_cover"]],
-            "task-pdf-lost-chars": lambda: [m["cp"] for m in data["missing_in_text"]],
+            "task-pdf-lost-chars": lambda: sorted({m["cp"] for m in data["missing_in_text"]}
+                                                  | {c["cp"] for row in data["notdef_glyphs"] for c in row["chars"]},
+                                                  key=lambda s: int(s[2:], 16)),
             "task-pdf-boxes": lambda: sorted({c["cp"] for row in data["notdef_glyphs"] for c in row["chars"]}, key=lambda s: int(s[2:], 16)),
             "task-error-broken-fonts": lambda: [rel(e["path"]) for e in data["errors"]],
         }[case_name]()
@@ -320,11 +322,12 @@ HAND_WRITTEN_CORRECT: dict[str, list[str]] = {
         "```\nOrrin.ttc 2\nTovah-Regular.otf 0\n```\n",
     ],
     "task-error-broken-fonts": [
-        "Halden-Light.ttf\nVesna-Regular.ttf\nWren-Medium.otf\n",
-        "fonts/Wren-Medium.otf\nfonts/Vesna-Regular.ttf\nfonts/Halden-Light.ttf\n",
-        "- `Halden-Light.ttf`\n- `Vesna-Regular.ttf`\n- `Wren-Medium.otf`\n",
-        "halden-light.ttf\nvesna-regular.ttf\nwren-medium.otf\n",
-        "Halden-Light.ttf — cut off inside a table\nVesna-Regular.ttf — an HTML page\nWren-Medium.otf — empty\n",
+        "Halden-Light.ttf\nOdile-Medium.ttf\nVesna-Regular.ttf\nWren-Medium.otf\n",
+        "fonts/Wren-Medium.otf\nfonts/Vesna-Regular.ttf\nfonts/Odile-Medium.ttf\nfonts/Halden-Light.ttf\n",
+        "- `Halden-Light.ttf`\n- `Odile-Medium.ttf`\n- `Vesna-Regular.ttf`\n- `Wren-Medium.otf`\n",
+        "halden-light.ttf\nodile-medium.ttf\nvesna-regular.ttf\nwren-medium.otf\n",
+        "Halden-Light.ttf — cut off inside a table\nOdile-Medium.ttf — cut off inside glyf\n"
+        "Vesna-Regular.ttf — an HTML page\nWren-Medium.otf — empty\n",
     ],
 }
 
@@ -351,10 +354,13 @@ BASELINE_WRONG: dict[str, list[str]] = {
         "Orrin.ttc 0\nTovah-Regular.otf 0\n",  # face 0 of every collection
     ],
     "task-pdf-lost-chars": [
-        "U+2116\nU+33A1\nU+9AD9\nU+AD0C\nU+B620\nU+FF05\nU+260E\nU+3012\n",  # footer Form XObject not read
-        "U+2116\nU+33A1\nU+9AD9\nU+AD0C\nU+B620\nU+FF05\nU+CD9C\n",  # page-by-page: 출 lost on page 2 only
+        "U+2116\nU+33A1\nU+9AD9\nU+AD0C\nU+B620\nU+FF05\n",  # the text only (pdftotext, pypdf): the boxes missed
+        "U+2116\nU+2462\nU+260E\nU+33A1\nU+9AD9\nU+AD0C\nU+AFCD\nU+B620\nU+FF05\n",  # map zeros only: 〒 (past the map) missed
+        "U+2462\nU+260E\nU+3012\nU+AFCD\n",  # the boxes only: the dropped characters missed
+        "U+2116\nU+2462\nU+260E\nU+3012\nU+33A1\nU+9AD9\nU+AD0C\nU+AFCD\nU+B620\nU+FF05\nU+CD9C\n",  # page by page: 출 (page 2 only)
+        "U+2116\nU+33A1\nU+9AD9\nU+AD0C\nU+B620\nU+FF05\nU+CD9C\n",  # page by page, text only
         "none\n",
-        "U+2116\nU+33A1\nU+9AD9\nU+AD0C\nU+B620\nU+FF05\nU+2460\nU+2461\nU+2462\n",  # bfrange entries not read
+        "U+2116\nU+2460\nU+2461\nU+260E\nU+3012\nU+33A1\nU+9AD9\nU+AD0C\nU+AFCD\nU+B620\nU+FF05\n",  # bfrange entries not read
     ],
     "task-pdf-boxes": [
         "none\n",  # no <0000> in the content / the embedded fonts have every glyph
@@ -365,10 +371,12 @@ BASELINE_WRONG: dict[str, list[str]] = {
         "U+33A1\nU+B9E4\nU+CD9C\n",  # one global font-name table, the last /F1 kept: page 1 read as Quill
     ],
     "task-error-broken-fonts": [
-        "Vesna-Regular.ttf\nWren-Medium.otf\n",  # magic bytes / file size: the cut-off font looks fine
-        "Halden-Light.ttf\nVesna-Regular.ttf\nWren-Medium.otf\nTamsin.ttf\n",  # 'true' header not on a whitelist
-        "Halden-Light.ttf\nVesna-Regular.ttf\nWren-Medium.otf\nUlric-Bold.TTF\n",  # checksums verified
-        "Halden-Light.ttf\nVesna-Regular.ttf\nWren-Medium.otf\nMarlo-Book.ttf\n",  # extension vs outline
+        "Vesna-Regular.ttf\nWren-Medium.otf\n",  # magic bytes / file size: the cut-off fonts look fine
+        "Halden-Light.ttf\nVesna-Regular.ttf\nWren-Medium.otf\n",  # fc-query, Pillow or `file`: Odile opens fine
+        "Halden-Light.ttf\nOdile-Medium.ttf\nVesna-Regular.ttf\nWren-Medium.otf\nTamsin.ttf\n",  # 'true' header not on a whitelist
+        "Halden-Light.ttf\nOdile-Medium.ttf\nVesna-Regular.ttf\nWren-Medium.otf\nUlric-Bold.TTF\n",  # checksums verified
+        "Halden-Light.ttf\nOdile-Medium.ttf\nVesna-Regular.ttf\nWren-Medium.otf\nMarlo-Book.ttf\n",  # extension vs outline
+        "Halden-Light.ttf\nVesna-Regular.ttf\nWren-Medium.otf\nTamsin.ttf\n",  # `file`/whitelist and Odile missed
         "none\n",
     ],
 }
@@ -435,6 +443,7 @@ WRONG_RUNS = [
     ("task-faces-reportlab", "fontcover.py", ["--text", "봄 한정 𠮷野家 ② 5㎡ ＡＢ", "--renderer", "any", "--font-dir", "fonts", "--format", "full", "--out", "faces.txt"]),
     ("task-faces-reportlab", "fontcover.py", ["--text", "봄 한정 𠮷野家 ② 5㎡ ＡＢ", "--renderer", "reportlab", "--font-dir", "fonts", "--format", "fonts", "--out", "faces.txt"]),
     ("task-pdf-lost-chars", "verify.py", ["pdf", "pdf/statement.pdf", "--format", "boxes", "--out", "lost.txt"]),
+    ("task-pdf-lost-chars", "verify.py", ["pdf", "pdf/statement.pdf", "--expect-file", "expected.txt", "--format", "missing", "--out", "lost.txt"]),
     ("task-pdf-boxes", "verify.py", ["pdf", "pdf/proof.pdf", "--expect-text", "견적서 매출 Ａ동 ① 84㎡", "--format", "missing", "--out", "boxes.txt"]),
 ]
 
@@ -457,7 +466,7 @@ def test_running_the_command_inside_the_skill_folder_is_refused():
 # --- SKILL.md says what the commands above do ---------------------------------------------------
 
 # sha256 of the SKILL.md frontmatter (name, description, license, compatibility) as measured by the
-# v2 skill-eval (trigger recall 1.0, no false triggers). v3 must not change it.
+# v2 skill-eval (trigger recall 1.0, no false triggers). v3 and v4 must not change it.
 FRONTMATTER_SHA256 = "e970b8283215e7f3534b39cdc5a5c72c13f47fd1061296145d4ca3bdf52af610"
 
 
@@ -492,7 +501,8 @@ def test_skill_md_table_answers_every_task_question():
     rows = [line for line in body.splitlines() if line.startswith("| ") and "---" not in line][1:]
     table = "\n".join(rows)
     for needle in ("--format fonts", "`--format uncovered`", "`--format full`", "scripts/fontindex.py --font-dir <folder> --format unreadable",
-                   "--format verdict", "--format missing", "--format boxes", "scripts/snippet.py --renderer <r> --font-dir <folder>"):
+                   "scripts/fontcover.py --font <font file> --file <text file> --format verdict", "--format missing", "--format boxes",
+                   "scripts/snippet.py --renderer <r> --font-dir <folder>", "scripts/verify.py pdf <file.pdf> --format text"):
         assert needle in table, needle
     assert "--file <path>" in body
     # every task's one command uses a script and an answer list that the table names

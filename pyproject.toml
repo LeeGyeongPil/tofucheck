@@ -1,6 +1,6 @@
 [project]
 name = "tofucheck"
-version = "0.1.1"
+version = "0.1.2"
 description = "Agent skill that finds missing glyphs (tofu boxes) by reading font cmap tables, and verifies PDFs and logs after rendering."
 license = { text = "MIT" }
 requires-python = ">=3.11"

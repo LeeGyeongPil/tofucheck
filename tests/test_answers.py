@@ -205,6 +205,23 @@ def test_missing_needs_the_expected_text(cli, project, lang, word):
     assert code == 2 and out == "" and word in err
 
 
+@pytest.mark.parametrize("lang, word", [("en", "--format unprinted compares"), ("ko", "--format unprinted 은")])
+def test_unprinted_needs_the_expected_text(cli, project, lang, word):
+    code, out, err = cli(verify.main, "pdf", "pdf/boxes.pdf", "--format", "unprinted", "--lang", lang)
+    assert code == 2 and out == "" and word in err
+
+
+def test_unprinted_joins_the_dropped_and_the_boxed_expected_characters(cli, project):
+    # boxes.pdf: the text is complete, 출 is drawn as glyph 0; ※ is expected but not in the PDF at all
+    code, out, _ = cli(verify.main, "pdf", "pdf/boxes.pdf", "--expect-text", "매출 2026 ① № ※", "--format", "unprinted")
+    assert code == 1 and out == "U+203B\nU+CD9C\n"
+    # a box is listed only when the expected text has that character (the question is about that text)
+    code, out, _ = cli(verify.main, "pdf", "pdf/boxes.pdf", "--expect-text", "매 2026 ①", "--format", "unprinted")
+    assert code == 1 and out == "none\n"
+    code, out, _ = cli(verify.main, "pdf", "pdf/brand_dropped.pdf", "--expect-text", "매출 2026 ① ＡＢ ※ №", "--format", "unprinted")
+    assert code == 1 and out == "U+203B\nU+FF21\nU+FF22\n"  # no boxes there: the same as missing
+
+
 def test_boxes_lists_glyph_zero_characters(cli, project):
     code, out, _ = cli(verify.main, "pdf", "pdf/boxes.pdf", "--format", "boxes")
     assert code == 1 and out == "U+CD9C\n"

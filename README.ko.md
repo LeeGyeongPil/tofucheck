@@ -89,7 +89,7 @@ flowchart LR
   G -->|exit 1| B
 ```
 
-1. `SKILL.md` 가 에이전트에게 언제 시작하고 어떤 스크립트를 먼저 돌릴지 알려 줍니다.
+1. `SKILL.md` 가 에이전트에게 언제 시작할지 알려 줍니다. 첫 절 "Quick path" 가 질문 하나를 명령 하나에 이어 줍니다. 에이전트는 그 명령을 돌리고 출력으로 답하며 디스크를 뒤지지 않습니다. 이름 붙은 파일이 없으면 `error: file not found:` 줄을 인용하고 경로를 묻습니다. 긴 함정 목록은 `skills/tofucheck/references/pitfalls.md` 에 있고 필요할 때만 읽습니다.
 2. `fontcover.py`(내부에서 `fontindex.py` 사용)가 모든 글꼴 face 의 cmap 을 읽고 글자를 덮는 글꼴이나 체인을 찾습니다.
 3. `snippet.py` 가 그 결과를 선택한 렌더러용 코드(정확한 경로와 face 번호 포함)로 바꿉니다.
 4. 그린 뒤 `verify.py` 가 PDF 나 로그를 검사합니다. exit 1 이면 에이전트가 실패한 글자를 가지고 2번으로 돌아갑니다.
@@ -125,6 +125,10 @@ wrote: /…/project/draw_setup.py
 
 ![snippet.py 가 BrandType.ttc 의 face 번호 2 를 Pillow 설정 코드에 적은 화면](docs/images/ttc-face.ko.png)
 *생성된 `FONTS` 목록: `('…/BrandType.ttc', 2)`. Pillow 에는 `index=face` 로 전달됩니다.*
+
+## Quick path
+
+`SKILL.md` 의 첫 절입니다. 질문 하나를 명령 하나에 이어 줍니다. 에이전트는 표에서 맞는 행을 골라 그 명령을 한 번 돌리고, 출력으로 답하며, 디스크를 뒤지거나 같은 결과를 다른 도구로 다시 확인하지 않습니다. 이름 붙은 파일이 없으면 `error: file not found:` 줄을 인용하고 경로를 묻습니다. 대부분의 질문은 세 단계(스킬 불러오기, 명령 하나, 답)로 끝납니다. 긴 함정 목록은 `skills/tofucheck/references/pitfalls.md` 에 있고 필요할 때만 읽습니다.
 
 ## PDF 확인하기
 
@@ -215,9 +219,10 @@ U+29E3D
 | 쓸 수 있는 어떤 글꼴도 그리지 못하는 글자는? | `fontcover.py … --format uncovered` | 줄마다 `U+XXXX` |
 | 혼자서 텍스트 전체를 그릴 수 있는 글꼴은? | `fontcover.py … --format full` | 줄마다 `<글꼴 파일> <face>` (`--top` 무시, 없으면 `none`) |
 | 아예 읽을 수 없는 글꼴 파일은? | `fontindex.py --font-dir DIR --format unreadable` | 줄마다 파일 하나, 모두 읽히면 `none` (exit 0) |
-| 주어진 글꼴이 이 텍스트를 그릴 수 있나? | `fontcover.py --font FILE --text … --format verdict` | `yes` 또는 `no`, 이어서 이유 줄(`--lang` 따름) |
+| 주어진 글꼴이 이 텍스트(또는 텍스트 파일)를 그릴 수 있나? | `fontcover.py --font FILE --text … --format verdict` (파일이면 `--file TEXTFILE`) | `yes` 또는 `no`, 이어서 이유 줄(`--lang` 따름) |
 | 있어야 할 글자 중 PDF 에서 빠진 것은? | `verify.py pdf FILE --expect-text … --format missing` | 줄마다 `U+XXXX` (`--expect-text`·`--expect-file` 이 없으면 exit 2) |
 | 글리프 0 으로 그려진 글자는? | `verify.py pdf FILE --format boxes` | 줄마다 `U+XXXX` |
+| 있어야 할 글자 중 인쇄물에 안 보이는 것(빠졌거나 빈 상자)은? | `verify.py pdf FILE --expect-text … --format unprinted` | 줄마다 `U+XXXX`, 코드 포인트 순 (`--expect-text`·`--expect-file` 이 없으면 exit 2) |
 
 ```
 python3 skills/tofucheck/scripts/fontcover.py --font-dir tests/fixtures/brand --text "매출 ① ＡＢ" --renderer reportlab --format fonts
@@ -271,14 +276,25 @@ python3 skills/tofucheck/scripts/fontindex.py --font-dir evals/fixtures/task-err
 
 ```
 evals/fixtures/task-error-broken-fonts/fonts/Halden-Light.ttf
+evals/fixtures/task-error-broken-fonts/fonts/Odile-Medium.ttf
 evals/fixtures/task-error-broken-fonts/fonts/Vesna-Regular.ttf
 evals/fixtures/task-error-broken-fonts/fonts/Wren-Medium.otf
 ```
 
-![fontindex.py 가 읽을 수 없는 글꼴 파일 세 개를 나열한다](docs/images/broken-fonts.png)
-*`--format unreadable`: 잘린 파일 하나와 헤더가 잘못된 파일 둘.*
+![fontindex.py 가 읽을 수 없는 글꼴 파일 네 개를 나열한다](docs/images/broken-fonts.png)
+*`--format unreadable`: 잘린 파일 둘(하나는 `cmap`, 하나는 `glyf` 안에서 잘림)과 헤더가 잘못된 파일 둘. `Odile-Medium.ttf` 는 `fc-query`·Pillow 에서 열리지만 글자를 하나도 못 그립니다.*
 
 텍스트가 파일(CSV, 문서)에 있으면 `--text` 대신 `--file customers.csv` 를 넘깁니다.
+
+입력 파일이 없으면 첫 번째에서 멈추지 않고 없는 파일을 한 줄에 모두 알립니다(exit 2). 한 번만 돌려도 무엇이 없는지 알 수 있습니다.
+
+```
+python3 skills/tofucheck/scripts/fontcover.py --font NotoSans-Regular.ttf --file customers.csv --format verdict --lang en
+```
+
+```
+error: file not found: customers.csv, NotoSans-Regular.ttf
+```
 
 종료 코드는 그대로입니다(결과에 따라 0 또는 1). `boxes` 에서 LastResort 글꼴을 썼거나, 그려진 코드를 PDF 의 ToUnicode 표가 모르거나(`unknown (…)` 으로 표시), 1바이트 글꼴이라 검사하지 못했으면 `none` 대신 그 사실을 한 줄로 알려 줍니다. 그런 경우 "아무것도 못 찾았다"는 틀린 단정이 되기 때문입니다. `--format verdict` 에서 글꼴 파일을 읽을 수 없으면 오류(exit 2)입니다. 표준 출력은 비고, `--out FILE` 을 쓰면 파일에 `no` 와 오류 줄이 쓰입니다. `--out` 과 함께 스크립트가 실패(exit 2)하면 답 파일에 옛 답이 남지 않고 오류 줄이 쓰입니다.
 
@@ -317,11 +333,12 @@ error: not a font file: …/tests/fixtures/brand-damaged/BrandGothic-Regular.ttf
 | 스킬로 푼 작업 | 5/5 |
 | 스킬 없이 푼 작업(기준선) | 3/5 |
 | 평균 점수 차이(Δ) | +0.30 |
-| 가짜 스크립트를 잡아낸 비율 | 5/5 |
+| 가짜 스크립트를 잡아낸 비율 | 4/5 |
 | Codex CLI | 작업 5/5 통과 · 확인됨 |
 
-Claude Code 2.1.322 · sonnet · 케이스마다 3회 · 2026-11-21 측정 · codex-cli 0.154.0
+Claude Code 2.1.322 · sonnet · 케이스마다 3회 · 2026-11-22 측정 · codex-cli 0.154.0
 <!-- skill-eval:end -->
+
 
 ## 언제 쓰나
 
@@ -333,9 +350,9 @@ Claude Code 2.1.322 · sonnet · 케이스마다 3회 · 2026-11-21 측정 · co
 uv sync && uv run pytest
 ```
 
-`pyproject.toml` 에 이미 `-q` 가 들어 있어 `uv run pytest` 만 실행해도 마지막에 `390 passed` 같은 줄이 나옵니다. `-q` 를 또 붙이면(`-qq`) 이 줄이 사라집니다.
+`pyproject.toml` 에 이미 `-q` 가 들어 있어 `uv run pytest` 만 실행해도 마지막에 `439 passed` 같은 줄이 나옵니다. `-q` 를 또 붙이면(`-qq`) 이 줄이 사라집니다.
 
-`evals/` 폴더에 발동 14개·미발동 14개·작업 5개 케이스(작업마다 서로 독립인 함정 여럿, 정확 일치로 채점)와 픽스처가 `claude plugin eval` 형식으로 들어 있습니다. 픽스처는 `uv run python tests/make_fixtures.py` 로 만듭니다.
+`evals/` 폴더에 발동 14개·미발동 14개·작업 5개 케이스(작업마다 서로 독립인 함정 여럿, 정확 일치로 채점. `task-pdf-lost-chars` 는 인쇄물에 안 보이는 글자 10개, `task-error-broken-fonts` 는 읽을 수 없는 파일 4개를 묻습니다)와 픽스처가 `claude plugin eval` 형식으로 들어 있습니다. 픽스처는 `uv run python tests/make_fixtures.py` 로 만듭니다.
 
 ## 라이선스
 

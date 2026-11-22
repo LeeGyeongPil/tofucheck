@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-11-22
+
+### Added
+- `verify.py pdf --format unprinted`: lists the expected characters that are dropped from the PDF text or drawn as empty boxes (needs `--expect-text` or `--expect-file`).
+
+### Changed
+- `SKILL.md` starts with a "Quick path" (one question, one command, answer from the output; no disk search; ask when a named file is missing); the table's verdict line shows `--font … --file …`; the long list of traps moved to `references/pitfalls.md`.
+- A missing input is reported once with every missing path (`error: file not found: a, b`) in `fontcover.py`, `snippet.py`, `verify.py pdf` and `fontindex.py`, instead of stopping at the first.
+- Evaluation: `task-pdf-lost-chars` now asks for the 10 characters a printed PDF does not show (embedded fonts, some drawn as glyph 0); `task-error-broken-fonts` adds a font cut off inside its outlines (4 unreadable files).
+
 ## [0.1.1] - 2026-11-22
 
 ### Added

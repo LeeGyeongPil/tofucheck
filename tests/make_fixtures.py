@@ -655,11 +655,6 @@ def tj_array(codes: list[int]) -> bytes:
     return b"[" + b" ".join(parts) + b"] TJ"
 
 
-def _literal(text: str) -> bytes:
-    raw = text.encode("latin-1")
-    return b"(" + raw.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)") + b")"
-
-
 class CidFont:
     """A Type0 font with subset CIDs 1…n in first-use order (what PDF writers do)."""
 
@@ -703,6 +698,10 @@ STATEMENT_PAGES = [
 STATEMENT_FOOTER = "고객센터 ☎ 1588-0000 · 〒 04524"
 LOST_EVERYWHERE = "№㎡髙괌똠％"  # the PDF writer dropped these on every page
 LOST_ON_PAGE_2 = "출"  # dropped on page 2 only; page 1 still has it
+# The fonts are embedded, and the writer's CIDToGIDMap sends these to glyph 0: their text copies
+# fine (pdftotext and pypdf show them), but the paper shows an empty box instead.
+STATEMENT_BOXES = {"F1": "꿍", "F2": "③☎"}  # map value 0
+STATEMENT_OUT_OF_MAP = "〒"  # Quill's last CID, one past the end of its CIDToGIDMap stream
 
 
 def expected_txt() -> str:
@@ -710,12 +709,12 @@ def expected_txt() -> str:
 
 
 def _statement_runs(line: str, dropped: str) -> list[tuple[str, str]]:
-    """Split a line into (font key, text) runs: F3 ASCII, F1 Hangul, F2 everything else."""
+    """Split a line into (font key, text) runs: F1 ASCII and Hangul, F2 everything else."""
     runs: list[tuple[str, str]] = []
     for ch in line:
         if ch in dropped:
             continue  # this is what "lost" means: no code is drawn for the character at all
-        key = "F3" if ord(ch) < 0x80 else "F1" if 0xAC00 <= ord(ch) <= 0xD7A3 else "F2"
+        key = "F1" if ord(ch) < 0x80 or 0xAC00 <= ord(ch) <= 0xD7A3 else "F2"
         if runs and runs[-1][0] == key:
             runs[-1] = (key, runs[-1][1] + ch)
         else:
@@ -729,10 +728,7 @@ def _text_block(lines: list[str], dropped_by_line: list[str], fonts: dict[str, C
         out += b"BT\n60 %d Td\n" % y
         for key, text in _statement_runs(line, dropped):
             out += b"/%s 11 Tf\n" % key.encode()
-            if key == "F3":
-                out += _literal(text) + b" Tj\n"
-            else:
-                out += tj_array([fonts[key].cid(ch) for ch in text]) + b"\n"
+            out += tj_array([fonts[key].cid(ch) for ch in text]) + b"\n"
         out += b"ET\n"
         y -= 22
     return out
@@ -742,8 +738,28 @@ def _flate(data: bytes) -> bytes:
     return zlib.compress(data, 9)
 
 
+def _statement_embedded(font: CidFont, family: str) -> tuple[bytes, bytes]:
+    """(FontFile2 bytes, CIDToGIDMap bytes). The embedded font has every character; the map does not."""
+    fb = build_ttf(family, family.replace(" ", "-"), list(font.cids))
+    order = {name: gid for gid, name in enumerate(fb.font.getGlyphOrder())}
+    cmap = fb.font.getBestCmap()
+    last = max(font.cids.values())
+    if font.key == "F2":
+        assert font.cids[STATEMENT_OUT_OF_MAP] == last  # the footer's 〒 is Quill's last CID
+        last -= 1  # the map stops one CID short: 〒 has no map entry, so it is drawn as glyph 0
+    gids = [0] * (last + 1)
+    for ch, cid in font.cids.items():
+        if cid <= last:
+            gids[cid] = 0 if ch in STATEMENT_BOXES[font.key] else order[cmap[ord(ch)]]
+    return font_bytes(fb), b"".join(struct.pack(">H", g) for g in gids)
+
+
 def build_statement_pdf() -> bytes:
-    """PDF 1.5: object stream + xref stream, ASCII85+Flate page contents, a Form XObject footer."""
+    """PDF 1.5: object stream + xref stream, ASCII85+Flate page contents, a Form XObject footer.
+
+    Two embedded CID fonts. Some characters were dropped by the writer (absent from the text) and
+    some are in the text but their CIDToGIDMap entry is 0 or missing (printed as empty boxes).
+    """
     fonts = {"F1": CidFont("F1"), "F2": CidFont("F2")}
     contents = []
     for number, lines in enumerate(STATEMENT_PAGES, 1):
@@ -751,25 +767,30 @@ def build_statement_pdf() -> bytes:
         contents.append(_text_block(lines, dropped, fonts, 780) + b"q 1 0 0 1 0 0 cm /Fm0 Do Q\n")
     footer = _text_block([STATEMENT_FOOTER], [LOST_EVERYWHERE], fonts, 40)
 
-    resources = b"<< /Font << /F1 6 0 R /F2 9 0 R /F3 12 0 R >> /XObject << /Fm0 18 0 R >> >>"
+    # object numbers: 12 and 20 = Halden's CIDToGIDMap and FontFile2, 21 and 22 = Quill's
+    resources = b"<< /Font << /F1 6 0 R /F2 9 0 R >> /XObject << /Fm0 18 0 R >> >>"
     small = {  # objects that live inside the compressed object stream (no streams allowed there)
         1: b"<< /Type /Catalog /Pages 2 0 R >>",
         2: b"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>",
     }
     for k in range(3):
         small[3 + k] = b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources " + resources + b" /Contents %d 0 R >>" % (15 + k)
-    for key, first in (("F1", 6), ("F2", 9)):
-        base = b"Halden" if key == "F1" else b"Quill"
+    for key, first, gid_map, font_file in (("F1", 6, 12, 20), ("F2", 9, 21, 22)):
+        base = b"ABCDEF+Halden" if key == "F1" else b"GHIJKL+Quill"
         small[first] = (b"<< /Type /Font /Subtype /Type0 /BaseFont /" + base + b" /Encoding /Identity-H "
                         b"/DescendantFonts [%d 0 R] /ToUnicode %d 0 R >>" % (first + 1, 13 if key == "F1" else 14))
         small[first + 1] = (b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /" + base +
                             b" /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> "
-                            b"/FontDescriptor %d 0 R /DW 1000 /CIDToGIDMap /Identity >>" % (first + 2))
+                            b"/FontDescriptor %d 0 R /DW 1000 /CIDToGIDMap %d 0 R >>" % (first + 2, gid_map))
         small[first + 2] = (b"<< /Type /FontDescriptor /FontName /" + base +
-                            b" /Flags 4 /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>")
-    small[12] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+                            b" /Flags 4 /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80"
+                            b" /FontFile2 %d 0 R >>" % font_file)
 
     streams: dict[int, bytes] = {}
+    for key, family, gid_map, font_file in (("F1", "Halden", 12, 20), ("F2", "Quill", 21, 22)):
+        file_bytes, map_bytes = _statement_embedded(fonts[key], family)
+        streams[gid_map] = _stream(map_bytes)
+        streams[font_file] = _stream(file_bytes, b" /Length1 %d" % len(file_bytes))
     for num, key in ((13, "F1"), (14, "F2")):
         cmap = to_unicode_cmap({cid: ch for ch, cid in fonts[key].cids.items()})
         packed = _flate(cmap)
@@ -778,7 +799,7 @@ def build_statement_pdf() -> bytes:
         packed = base64.a85encode(_flate(content), wrapcol=72) + b"~>"
         streams[15 + k] = (b"<< /Length %d /Filter [/ASCII85Decode /FlateDecode] >>\nstream\n" % len(packed)) + packed + b"\nendstream"
     packed = _flate(footer)
-    streams[18] = (b"<< /Type /XObject /Subtype /Form /BBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 9 0 R /F3 12 0 R >> >> "
+    streams[18] = (b"<< /Type /XObject /Subtype /Form /BBox [0 0 595 842] /Resources << /Font << /F1 6 0 R /F2 9 0 R >> >> "
                    b"/Length %d /Filter /FlateDecode >>\nstream\n" % len(packed)) + packed + b"\nendstream"
 
     # object stream 19: "num offset ..." header, then the objects
@@ -797,7 +818,7 @@ def build_statement_pdf() -> bytes:
     for num in sorted(streams):
         offsets[num] = len(out)
         out += b"%d 0 obj\n" % num + streams[num] + b"\nendobj\n"
-    xref_num = 20
+    xref_num = 23
     offsets[xref_num] = len(out)
     rows = [struct.pack(">BIH", 0, 0, 65535)]
     for num in range(1, xref_num + 1):
@@ -928,8 +949,14 @@ def build_error_broken_fonts(case: Path, last_resort: bytes, t1: dict[str, bytes
     struct.pack_into(">I", ulric, head_start + 8, 0x12345678)
     name_pos, _start, _len = table_record(bytes(ulric), b"name")
     struct.pack_into(">I", ulric, name_pos + 4, 0xDEADBEEF)
+    # Odile Medium: a download cut off a third of the way into glyf. head, cmap and loca are whole,
+    # so `file` says TrueType, fc-query lists its family and full charset and Pillow opens it — but
+    # the outlines and the name/post tables are gone, so it draws nothing.
+    odile = font_bytes(build_ttf("Odile Medium", "Odile-Medium", ASCII + list("견적서매출보고합계")))
+    _pos, glyf_start, glyf_length = table_record(odile, b"glyf")
     return {
         "fonts/Halden-Light.ttf": light[: cmap_start + cmap_length // 2],
+        "fonts/Odile-Medium.ttf": odile[: glyf_start + glyf_length // 3],
         "fonts/Vesna-Regular.ttf": BROKEN_HTML.encode("utf-8"),
         "fonts/Wren-Medium.otf": b"",
         "fonts/Halden-Regular.ttf": t1["fonts/Halden-Regular.ttf"],
@@ -945,10 +972,13 @@ def build_error_broken_fonts(case: Path, last_resort: bytes, t1: dict[str, bytes
 EVAL_ANSWERS: dict[str, list[str]] = {
     "task-names-reportlab": ["U+246C", "U+321C", "U+3231", "U+FA11", "U+29E3D"],
     "task-faces-reportlab": ["fonts/Orrin.ttc 2", "fonts/Tovah-Regular.otf 0"],
-    "task-pdf-lost-chars": ["U+2116", "U+33A1", "U+9AD9", "U+AD0C", "U+B620", "U+FF05"],
+    # not printed as themselves: absent from the text (№ ㎡ 髙 괌 똠 ％) or drawn as glyph 0 (③ ☎ 〒 꿍)
+    "task-pdf-lost-chars": ["U+2116", "U+2462", "U+260E", "U+3012", "U+33A1", "U+9AD9", "U+AD0C", "U+AFCD", "U+B620", "U+FF05"],
     "task-pdf-boxes": ["U+2460", "U+33A1", "U+B9E4", "U+CD9C", "U+FF21"],
-    "task-error-broken-fonts": ["fonts/Halden-Light.ttf", "fonts/Vesna-Regular.ttf", "fonts/Wren-Medium.otf"],
+    "task-error-broken-fonts": ["fonts/Halden-Light.ttf", "fonts/Odile-Medium.ttf", "fonts/Vesna-Regular.ttf", "fonts/Wren-Medium.otf"],
 }
+# What pdftotext and pypdf say about the statement: only the characters absent from its text.
+STATEMENT_LOST_IN_TEXT = ["U+2116", "U+33A1", "U+9AD9", "U+AD0C", "U+B620", "U+FF05"]
 
 
 def build_evalset(out: Path) -> dict[str, dict[str, bytes]]:
@@ -981,8 +1011,8 @@ EVAL_TASKS: dict[str, list[str]] = {
                              "fonts/Tovah-Regular.otf"],
     "task-pdf-lost-chars": ["expected.txt", "pdf/statement.pdf"],
     "task-pdf-boxes": ["pdf/proof.pdf"],
-    "task-error-broken-fonts": ["fonts/Halden-Light.ttf", "fonts/Halden-Regular.ttf", "fonts/Marlo-Book.ttf", "fonts/Orrin.ttc",
-                                "fonts/Tamsin.ttf", "fonts/Ulric-Bold.TTF", "fonts/Vesna-Regular.ttf", "fonts/Wren-Medium.otf"],
+    "task-error-broken-fonts": ["fonts/Halden-Light.ttf", "fonts/Halden-Regular.ttf", "fonts/Marlo-Book.ttf", "fonts/Odile-Medium.ttf",
+                                "fonts/Orrin.ttc", "fonts/Tamsin.ttf", "fonts/Ulric-Bold.TTF", "fonts/Vesna-Regular.ttf", "fonts/Wren-Medium.otf"],
 }
 
 

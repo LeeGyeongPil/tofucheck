@@ -7,48 +7,46 @@ compatibility: Python 3.9+ (the macOS system python3 works), standard library on
 
 # Font glyph coverage check
 
-A font name is a guess; the cmap table inside the font file is the fact. These scripts read it with plain `python3` (3.9+, standard library only, nothing to install, no network). Run them before answering; do not write your own cmap or PDF parser and do not pip install anything.
+A font name is a guess; the cmap table inside the font file is the fact. These scripts read it with plain `python3` (3.9+, standard library only, nothing to install, no network). Do not write your own cmap or PDF parser and do not pip install anything.
+
+## Quick path
+
+1. Pick the one row of the table below that matches the question and run that one command. Most questions take three steps: load this skill, run one command, answer.
+2. Answer from its output: an answer list (the row's `--format`, with `--out <file>` when the user wants a file) is the answer; for a summary in chat use `--format text` (it ends in a `Result:` line). Do not rerun a command that gave a result, cross-check it (`fc-query`, `fc-list`, `pdftotext`, `pdffonts`, `file` or your own parser show what a file contains, not what the renderer draws) or read the scripts or references. Use the row's command even when the question looks easy.
+3. A file the user named is not there: do not search the disk (`find`, `mdfind`, `locate`, font folders) and do not pick another file. Run the command as given once; it names every missing file on one `error: file not found:` line. Quote that line and ask for the path.
+4. No file and no text given: at most one `ls` of the current folder. If the input is still not obvious, ask in one sentence. Never invent sample text, fonts or PDFs.
 
 ## How to run
 
-- Stay in the user's project folder. Never `cd` into the skill folder. Run each script by its absolute path: `python3 <skill folder>/scripts/<name>.py ...`, where `<skill folder>` is the base directory this skill was loaded from.
-- Pass the user's paths exactly as given (`--font-dir fonts`, `pdf/out.pdf`). With `--out FILE` the script prints `wrote: <absolute path>` on stderr; check that it is in the project folder.
-- Without `--font-dir` the OS font folders are used; `--font <path>` tests one font file. Exit 0 clean, 1 problems found, 2 the input could not be used.
-- If `python3` cannot open the script itself (`can't open file`, `Operation not permitted`), your shell cannot read the skill folder: tell the user, quote that line, and do not guess an answer.
+- Stay in the user's project folder. Never `cd` into the skill folder. Run `python3 <skill folder>/scripts/<name>.py ...` by absolute path, where `<skill folder>` is the base directory this skill was loaded from; `<r>` below is `pil`, `reportlab`, `fpdf2` or `matplotlib`.
+- Pass the user's paths exactly as given (`--font-dir fonts`, `pdf/out.pdf`; `--file <path>` instead of `--text "<text>"` when the text is in a file). With `--out FILE` the file holds exactly the computed values, one per line (`none` if there are none), and stderr shows `wrote: <absolute path>`: that line is the confirmation, do not open the file again.
+- Without `--font-dir` the OS font folders are used. Exit 0 clean, 1 problems found, 2 no result (below). If `python3` cannot open the script itself (`can't open file`, `Operation not permitted`), quote that line to the user and do not guess an answer.
 
 ## One command per answer
 
-When the user wants the answer in a file, let the script write that file: add `--out <the file the user named>` and the `--format` below. The file then holds exactly the computed values, one per line (`none` if there are none), so there is nothing to copy by hand; for these questions you need no other file of this skill. Run each command as `python3 <skill folder>/<command>` (`<r>` is `pil`, `reportlab`, `fpdf2` or `matplotlib`). When the text is in a file (a CSV, a document), pass `--file <path>` instead of `--text "<text>"`.
-
-Use the table's command even when the question looks easy (a few damaged files, one font). The script's result is the answer: do not redo or cross-check it with `fc-query`, `fc-list`, `pdftotext`, `pdffonts`, `file`, `strings` or a parser of your own. Those show what a file contains, not what the renderer draws, and they miss the traps below, so a different result from them is not a reason to change the answer.
-
-| Question | Command | File content |
+| Question | Command | Output |
 |---|---|---|
+| does this font draw every character of this text or file? | `scripts/fontcover.py --font <font file> --file <text file> --format verdict` (`--text "<text>"` for a sentence) | `yes`/`no`, then the reason |
 | which fonts, in order | `scripts/fontcover.py --text "<text>" --renderer <r> --font-dir <folder> --format fonts` | `<font file> <face>` lines |
 | characters no font can draw | same, `--format uncovered` | `U+XXXX` lines |
 | every font that draws all of it alone | same, `--format full` | `<font file> <face>` lines |
+| which installed fonts draw a text, in chat | `scripts/fontcover.py --text "<text>" --renderer <r> --format text` | summary |
 | font files that cannot be read at all | `scripts/fontindex.py --font-dir <folder> --format unreadable` | file lines |
-| can this font draw it? | `scripts/fontcover.py --font <file> --text "<text>" --format verdict` | `yes`/`no`, then the reason |
 | setup code with exact paths and faces | `scripts/snippet.py --renderer <r> --font-dir <folder> --text "<text>" --out <file>.py` | code |
 | characters missing from a PDF's text | `scripts/verify.py pdf <file.pdf> --expect-text "<text>" --format missing` | `U+XXXX` lines |
 | characters a PDF draws as empty boxes | `scripts/verify.py pdf <file.pdf> --format boxes` | `U+XXXX` lines |
+| expected characters a printed PDF does not show (dropped or empty boxes) | same as missing, `--format unprinted` | `U+XXXX` lines |
+| is anything wrong with this PDF, in chat | `scripts/verify.py pdf <file.pdf> --format text` | summary |
 
-Without `--format` the result is JSON. If you answer in your own words, copy these fields as they are; do not recompute, filter or guess: fonts `chain[].path` and `chain[].face` (0 for a single-font file), one font draws it all `full_cover[]`, no font draws `uncovered[].cp`, unreadable files `errors[].path`, absent from the PDF text `missing_in_text[].cp`, drawn as glyph 0 `notdef_glyphs[].chars[].cp`, LastResort boxes `last_resort_fonts`.
+Without `--format` the result is JSON; copy its fields as they are: `chain[].path` and `chain[].face`, `full_cover[]`, `uncovered[].cp`, `errors[].path`, `missing_in_text[].cp`, glyph 0 boxes `notdef_glyphs[].chars[].cp`, `last_resort_fonts`.
 
 ## Traps
 
-- Never pick a font by its name; brand and system font names do not say which characters they hold.
-- LastResort "has" every character but draws boxes, so it never counts as covering anything.
-- reportlab cannot use CFF (`.otf`) fonts; `--renderer reportlab` leaves them out of the chain.
-- reportlab reads one cmap table per font (the last Windows one), not the best one: a character above U+FFFF can be in the font for Pillow and still missing for reportlab. Always pass the real `--renderer`.
-- In a `.ttc` the face number matters and face 0 is often wrong: use the face the script gives.
-- A PDF whose text copies fine can still print boxes or lose characters: always run `verify.py pdf`.
+- Never pick a font by its name, and never count LastResort: it "has" every character but draws boxes. A PDF whose text copies fine can still print boxes or lose characters.
+- Always pass the real `--renderer`: reportlab cannot use CFF outlines (even in a `.ttf`) and reads only one cmap table. In a `.ttc` use the face number the script gives. More (optional; the table's commands need neither): [renderer rules](references/renderers.md), [pitfalls, glyph 0](references/pitfalls.md).
 
 ## Exit 2
 
-There is no result; the last stderr line is the English `error:` line (with `--out`, the file holds it too). Quote it, then:
+There is no result; the last stderr line is the English `error:` line (with `--out`, the file holds it too). Quote it, then (for `file not found`, ask the user for the path; do not search for it):
 - `not a font file`: the file is damaged, truncated or not a font, so it cannot draw any text. Answer no and give that reason (`--format verdict` writes exactly that); do not parse, repair or rename it.
-- `run the scripts from the user's project folder`: go back to the project folder and rerun with the absolute script path.
-- Any other `error:` line says how to fix the input: fix it and rerun once.
-
-More (also `scripts/fontindex.py`, `scripts/verify.py log`): [renderer rules](references/renderers.md) and [pitfalls, glyph 0](references/pitfalls.md).
+- `run the scripts from the user's project folder`: go back to the project folder and rerun with the absolute script path. Any other `error:` line says how to fix the input: fix it and rerun once.

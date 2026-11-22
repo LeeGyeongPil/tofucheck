@@ -133,6 +133,88 @@ def test_missing_font_folder_and_file(cli, tmp_path):
     assert_usage_error(cli(fontindex.main, "--font", str(tmp_path / "nope.ttf")), "error: file not found:")
 
 
+# --- plan v4 (AC-5): every missing input on one line, before any work ---------------------------------
+# An agent that sees only the first missing file goes searching the disk and runs again; one line that
+# names all of them is a complete answer ("these files are not there") after one command.
+
+def test_missing_inputs_fontcover_one_line_before_indexing(cli, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    def no_index(*_args, **_kwargs):  # the check must end the run before the font index or an OS folder scan
+        raise AssertionError("build_index called")
+
+    monkeypatch.setattr(fontcover, "build_index", no_index)
+    args = ("--font", "NotoSans-Regular.ttf", "--file", "customers.csv", "--format", "verdict")
+    code, out, err = cli(fontcover.main, *args)
+    assert (code, out, err) == (2, "", "error: file not found: customers.csv, NotoSans-Regular.ttf\n")
+    # text file first, then every font in argument order; a face suffix is not part of the path
+    code, out, err = cli(fontcover.main, "--font", "b.otf", "--font", "a.ttc:2", "--font-dir", ".", "--file", "names.txt")
+    assert (code, err) == (2, "error: file not found: names.txt, b.otf, a.ttc\n")
+    # with --out the answer file holds the same line (no stale answer survives)
+    answer = tmp_path / "answer.txt"
+    answer.write_text("yes\nstale\n", encoding="utf-8")
+    assert cli(fontcover.main, *args, "--out", "answer.txt")[0] == 2
+    assert answer.read_text(encoding="utf-8") == "error: file not found: customers.csv, NotoSans-Regular.ttf\n"
+
+
+def test_missing_inputs_korean_locale_two_lines(tmp_path):
+    result = run_script("fontcover.py", "--font", "NotoSans-Regular.ttf", "--file", "customers.csv", "--format", "verdict",
+                        "--out", "answer.txt", cwd=tmp_path, env={"LANG": "ko_KR.UTF-8"})
+    assert result.returncode == 2 and result.stdout == ""
+    assert result.stderr == ("오류: 파일이 없습니다: customers.csv, NotoSans-Regular.ttf\n"
+                             "error: file not found: customers.csv, NotoSans-Regular.ttf\n")
+    assert (tmp_path / "answer.txt").read_text(encoding="utf-8") == result.stderr
+
+
+def test_missing_inputs_snippet_one_line(cli, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    code, out, err = cli(snippet.main, "--renderer", "pil", "--font", "a.ttf", "--font", "b.ttc:1", "--file", "t.txt")
+    assert (code, out, err) == (2, "", "error: file not found: t.txt, a.ttf, b.ttc\n")
+    assert cli(snippet.main, "--renderer", "pil", "--from", "coverage.json")[2] == "error: file not found: coverage.json\n"
+    # --text wins over --file, so an unused --file is not reported
+    code, _out, err = cli(snippet.main, "--renderer", "pil", "--font", "a.ttf", "--text", "A", "--file", "t.txt")
+    assert (code, err) == (2, "error: file not found: a.ttf\n")
+
+
+def test_missing_inputs_snippet_existing_font_is_not_listed(cli, fonts, tmp_path, monkeypatch):
+    good = str(fonts / "FixtureLatin-Regular.ttf")
+    monkeypatch.chdir(tmp_path)
+    code, _out, err = cli(snippet.main, "--renderer", "pil", "--font", good, "--font", "gone.ttf", "--file", "t.txt")
+    assert (code, err) == (2, "error: file not found: t.txt, gone.ttf\n")
+
+
+def test_missing_inputs_verify_pdf_one_line(cli, pdfs, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    code, out, err = cli(verify.main, "pdf", "x.pdf", "--expect-file", "e.txt")
+    assert (code, out, err) == (2, "", "error: file not found: e.txt, x.pdf\n")
+    # the PDF exists: only the expected-text file is named
+    (tmp_path / "e.txt").write_text("A", encoding="utf-8")
+    pdf = str(next(pdfs.glob("*.pdf")))
+    assert cli(verify.main, "pdf", pdf, "--expect-file", "gone.txt")[2] == "error: file not found: gone.txt\n"
+
+
+def test_missing_inputs_fontindex_one_line(cli, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    code, out, err = cli(fontindex.main, "--font", "a.ttf", "--font", "b.ttc:3", "--font", "a.ttf")
+    assert (code, out, err) == (2, "", "error: file not found: a.ttf, b.ttc\n")
+
+
+@pytest.mark.parametrize("script, args", [
+    ("fontcover.py", ["--font-dir", ".", "--file", "gone.txt"]),
+    ("fontcover.py", ["--font", "gone.ttf", "--text", "A"]),
+    ("snippet.py", ["--renderer", "pil", "--font", "gone.ttf", "--text", "A"]),
+    ("verify.py", ["pdf", "gone.pdf"]),
+    ("verify.py", ["log", "gone.txt"]),
+    ("fontindex.py", ["--font", "gone.ttf"]),
+])
+def test_missing_single_path_message_is_unchanged(script, args, tmp_path):
+    """One missing path: exactly the v3 line, so anything that matched it still does."""
+    gone = next(a for a in args if a.startswith("gone"))
+    result = run_script(script, *args, cwd=tmp_path)
+    assert result.returncode == 2 and result.stdout == ""
+    assert result.stderr == f"error: file not found: {gone}\n"
+
+
 def test_scripts_need_no_third_party_package(cli, fonts, pdfs, monkeypatch):
     """Font and PDF checks run on a bare interpreter: fontTools and pypdf are never required."""
     monkeypatch.setitem(sys.modules, "fontTools", None)

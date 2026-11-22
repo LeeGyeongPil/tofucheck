@@ -1,5 +1,14 @@
 # Pitfalls
 
+## The traps in short
+
+- Never pick a font by its name; brand and system font names do not say which characters they hold.
+- LastResort "has" every character but draws boxes, so it never counts as covering anything (details below).
+- reportlab cannot use CFF outlines, and the extension does not tell: a `.ttf` can hold CFF and a `.otf` can hold glyf outlines. `--renderer reportlab` checks the outline table, not the name.
+- reportlab reads one cmap table per font (the last Windows one), not the best one: a character above U+FFFF can be in the font for Pillow and still missing for reportlab. Always pass the real `--renderer` (see the renderer rules reference).
+- In a `.ttc` the face number matters and face 0 is often wrong: use the face the script gives.
+- A PDF whose text copies fine can still print boxes or lose characters: always run `verify.py pdf` (glyph 0 below).
+
 ## LastResort covers everything and draws nothing useful
 
 LastResort is a fallback font that maps nearly every code point to a placeholder box. A plain "which font covers the most characters" query ranks it first. tofucheck marks a face `last_resort` when its family, full or PostScript name contains `LastResort` or `Last Resort`, and never offers it. `verify.py pdf` reports it as `last_resort_fonts` when it is embedded in a PDF, even if the PDF text extracts perfectly (matplotlib 3.11 does exactly this).

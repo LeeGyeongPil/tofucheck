@@ -22,7 +22,9 @@ EN: dict[str, str] = {
     ),
     "opt_format_pdf": (
         "Output: json (default), text (for people), or one answer per line: missing (U+XXXX expected but "
-        "absent from the PDF text; needs --expect-text/--expect-file), boxes (U+XXXX drawn as glyph 0), or none."
+        "absent from the PDF text; needs --expect-text/--expect-file), boxes (U+XXXX drawn as glyph 0), "
+        "unprinted (U+XXXX expected but not printed as itself: absent from the text or drawn as glyph 0; "
+        "needs --expect-text/--expect-file), or none."
     ),
     "opt_out": "Write the result to FILE instead of stdout.",
     "opt_font_dir": "Font folder to index (repeatable). Replaces the OS default folders.",
@@ -107,7 +109,7 @@ EN: dict[str, str] = {
     "err_pdf_read": "error: cannot read the PDF: {path} ({detail})",
     "err_out_write": "error: cannot write {path}: {detail}",
     "err_missing_needs_expected": (
-        "error: --format missing compares the PDF text with the text it should show — "
+        "error: --format {fmt} compares the PDF text with the text it should show — "
         "add --expect-text TEXT or --expect-file PATH"
     ),
     "err_run_from_skill_dir": (
@@ -189,7 +191,9 @@ KO: dict[str, str] = {
     ),
     "opt_format_pdf": (
         "출력: json(기본), text(사람용), 또는 한 줄에 답 하나: missing(있어야 하는데 PDF 텍스트에 없는 U+XXXX, "
-        "--expect-text/--expect-file 필요), boxes(글리프 0 으로 그려진 U+XXXX), 없으면 none."
+        "--expect-text/--expect-file 필요), boxes(글리프 0 으로 그려진 U+XXXX), "
+        "unprinted(있어야 하는데 제 글자로 인쇄되지 않는 U+XXXX: 텍스트에 없거나 글리프 0 으로 그려짐, "
+        "--expect-text/--expect-file 필요), 없으면 none."
     ),
     "opt_out": "결과를 표준 출력 대신 FILE 에 씁니다.",
     "opt_font_dir": "색인할 글꼴 폴더(여러 번 지정 가능). OS 기본 폴더를 대체합니다.",
@@ -265,7 +269,7 @@ KO: dict[str, str] = {
     "err_pdf_read": "오류: PDF 를 읽을 수 없습니다: {path} ({detail})",
     "err_out_write": "오류: {path} 에 쓸 수 없습니다: {detail}",
     "err_missing_needs_expected": (
-        "오류: --format missing 은 PDF 텍스트를 있어야 할 텍스트와 비교합니다 — "
+        "오류: --format {fmt} 은 PDF 텍스트를 있어야 할 텍스트와 비교합니다 — "
         "--expect-text TEXT 또는 --expect-file PATH 를 더하세요"
     ),
     "err_run_from_skill_dir": (

@@ -89,7 +89,7 @@ flowchart LR
   G -->|exit 1| B
 ```
 
-1. `SKILL.md` tells the agent when to start and which script to run first.
+1. `SKILL.md` tells the agent when to start. Its first section, "Quick path", maps a question to one command: the agent runs it, answers from the output and does not search the disk. If a named file does not exist, it quotes the `error: file not found:` line and asks for the path. The long list of traps lives in `skills/tofucheck/references/pitfalls.md`, which the agent reads only when needed.
 2. `fontcover.py` (using `fontindex.py`) reads the cmap of every font face and finds a font or a chain that covers the text.
 3. `snippet.py` turns that result into code for the chosen renderer, with exact paths and face numbers.
 4. After rendering, `verify.py` checks the PDF or log. On exit 1 the agent goes back to step 2 with the failing characters.
@@ -125,6 +125,10 @@ A `.ttc` needs the right face number. Here `BrandType.ttc` has face 0 "Brand Typ
 
 ![snippet.py writes BrandType.ttc with face number 2 into the Pillow setup code](docs/images/ttc-face.png)
 *The generated `FONTS` list: `('…/BrandType.ttc', 2)`, passed to Pillow as `index=face`.*
+
+## Quick path
+
+The first section of `SKILL.md`. It maps one question to one command: the agent picks the matching row of the table, runs that command once, answers from the output, and neither searches the disk nor re-checks the result with other tools. If a named file does not exist, it quotes the `error: file not found:` line and asks for the path. Most questions take three steps: load the skill, run one command, answer. The long list of traps lives in `skills/tofucheck/references/pitfalls.md`, which the agent reads only when needed.
 
 ## Checking a PDF
 
@@ -215,9 +219,10 @@ Exit codes: 0 clean, 1 problems found, 2 the input could not be used. A result f
 | Which characters can no usable font draw? | `fontcover.py … --format uncovered` | `U+XXXX` per line |
 | Which single fonts can draw all of the text alone? | `fontcover.py … --format full` | `<font file> <face>` per line (`--top` is ignored; `none` if no font can) |
 | Which font files cannot be read at all? | `fontindex.py --font-dir DIR --format unreadable` | one file per line, `none` if all are readable (exit 0) |
-| Can the given font draw the text? | `fontcover.py --font FILE --text … --format verdict` | `yes` or `no`, then a reason line (follows `--lang`) |
+| Can the given font draw the text (or the text file)? | `fontcover.py --font FILE --text … --format verdict` (`--file TEXTFILE` for a file) | `yes` or `no`, then a reason line (follows `--lang`) |
 | Which expected characters are missing from the PDF? | `verify.py pdf FILE --expect-text … --format missing` | `U+XXXX` per line (without `--expect-text` or `--expect-file`: exit 2) |
 | Which characters are drawn as glyph 0? | `verify.py pdf FILE --format boxes` | `U+XXXX` per line |
+| Which expected characters does the printed PDF not show (dropped, or drawn as an empty box)? | `verify.py pdf FILE --expect-text … --format unprinted` | `U+XXXX` per line, code point order (without `--expect-text` or `--expect-file`: exit 2) |
 
 ```
 python3 skills/tofucheck/scripts/fontcover.py --font-dir tests/fixtures/brand --text "매출 ① ＡＢ" --renderer reportlab --format fonts
@@ -271,14 +276,25 @@ python3 skills/tofucheck/scripts/fontindex.py --font-dir evals/fixtures/task-err
 
 ```
 evals/fixtures/task-error-broken-fonts/fonts/Halden-Light.ttf
+evals/fixtures/task-error-broken-fonts/fonts/Odile-Medium.ttf
 evals/fixtures/task-error-broken-fonts/fonts/Vesna-Regular.ttf
 evals/fixtures/task-error-broken-fonts/fonts/Wren-Medium.otf
 ```
 
-![fontindex.py lists three font files that cannot be read](docs/images/broken-fonts.png)
-*`--format unreadable`: one truncated file and two with a bad header.*
+![fontindex.py lists four font files that cannot be read](docs/images/broken-fonts.png)
+*`--format unreadable`: two truncated files (one cut inside `cmap`, one inside `glyf`) and two with a bad header. `Odile-Medium.ttf` still opens in `fc-query` and Pillow, but draws nothing.*
 
 When the text lives in a file (a CSV, a document), pass `--file customers.csv` instead of `--text`.
+
+If input files do not exist, the script names all of them in one line (exit 2) instead of stopping at the first, so one run shows what is missing:
+
+```
+python3 skills/tofucheck/scripts/fontcover.py --font NotoSans-Regular.ttf --file customers.csv --format verdict --lang en
+```
+
+```
+error: file not found: customers.csv, NotoSans-Regular.ttf
+```
 
 Exit codes stay the same (0 or 1 by the result). In `boxes`, when a LastResort font is used, a drawn code is unknown to the PDF's ToUnicode map (shown as `unknown (…)`), or a one-byte font could not be checked, the output says so on a line instead of printing `none`, because "nothing found" would be a wrong claim there. For `--format verdict`, a font file that cannot be read is an error (exit 2): stdout stays empty, and with `--out FILE` the file gets `no` followed by the error lines. If a script fails (exit 2) with `--out`, the answer file gets the error line instead of keeping an old answer.
 
@@ -317,11 +333,12 @@ Other setting: `TOFUCHECK_CACHE_DIR` sets the font index cache folder (default: 
 | Tasks solved with the skill | 5/5 |
 | Tasks solved without it (baseline) | 3/5 |
 | Mean score gain (Δ) | +0.30 |
-| Tasks that catch a broken script | 5/5 |
+| Tasks that catch a broken script | 4/5 |
 | Codex CLI | 5/5 tasks · verified |
 
-Measured 2026-11-21 with Claude Code 2.1.322 · sonnet · 3 runs per case · codex-cli 0.154.0
+Measured 2026-11-22 with Claude Code 2.1.322 · sonnet · 3 runs per case · codex-cli 0.154.0
 <!-- skill-eval:end -->
+
 
 ## When to use it
 
@@ -333,9 +350,9 @@ Use it when generated charts, images or PDFs contain CJK text or emoji and you w
 uv sync && uv run pytest
 ```
 
-`pyproject.toml` already sets `-q`, so a plain `uv run pytest` ends with a line such as `390 passed`. Adding `-q` again (`-qq`) hides that line.
+`pyproject.toml` already sets `-q`, so a plain `uv run pytest` ends with a line such as `439 passed`. Adding `-q` again (`-qq`) hides that line.
 
-The `evals/` folder holds 14 trigger, 14 no-trigger and 5 task cases with fixtures (each task combines several independent traps and is graded by an exact match), laid out for `claude plugin eval`. Fixtures are generated by `uv run python tests/make_fixtures.py`.
+The `evals/` folder holds 14 trigger, 14 no-trigger and 5 task cases with fixtures (each task combines several independent traps and is graded by an exact match; `task-pdf-lost-chars` asks for the 10 characters a printed PDF does not show, `task-error-broken-fonts` for the 4 unreadable files), laid out for `claude plugin eval`. Fixtures are generated by `uv run python tests/make_fixtures.py`.
 
 ## License
 

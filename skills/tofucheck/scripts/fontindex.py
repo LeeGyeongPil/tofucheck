@@ -31,6 +31,7 @@ from _common import (
     emit,
     make_parser,
     parse_font_spec,
+    require_files,
     project_path,
     run_main,
     t,
@@ -212,11 +213,11 @@ def build_index(
     A spec is ``PATH`` or ``PATH:FACE``. Unreadable files found by scanning go to ``errors``;
     an explicitly named file that is not a font raises ToolError.
     """
+    # 없는 글꼴 파일은 하나씩이 아니라 한 줄에 모두 알린다
+    require_files(font_specs=font_specs)
     explicit: dict[str, int | None] = {}
     for spec in font_specs:
         path, face = parse_font_spec(spec)
-        if not Path(path).is_file():
-            raise ToolError("err_file_not_found", path=path)
         explicit[os.path.realpath(path)] = face
     if font_dirs or font_specs:
         dirs = list(font_dirs)

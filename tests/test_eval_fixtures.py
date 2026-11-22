@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from conftest import FIXTURES, LANG_VARS, ROOT, SCRIPTS
-from make_fixtures import EVAL_ANSWERS, EVAL_TASKS
+from make_fixtures import EVAL_ANSWERS, EVAL_TASKS, STATEMENT_LOST_IN_TEXT
 from test_answers import OLD_PYTHON
 
 EVALS = ROOT / "evals" / "fixtures"
@@ -33,7 +33,7 @@ SKILL_COMMANDS: dict[str, tuple[str, list[str], str, int]] = {
                                               "--format", "uncovered", "--out", "missing.txt"], "missing.txt", 1),
     "task-faces-reportlab": ("fontcover.py", ["--text", "봄 한정 𠮷野家 ② 5㎡ ＡＢ", "--renderer", "reportlab", "--font-dir", "fonts",
                                            "--format", "full", "--out", "faces.txt"], "faces.txt", 0),
-    "task-pdf-lost-chars": ("verify.py", ["pdf", "pdf/statement.pdf", "--expect-file", "expected.txt", "--format", "missing",
+    "task-pdf-lost-chars": ("verify.py", ["pdf", "pdf/statement.pdf", "--expect-file", "expected.txt", "--format", "unprinted",
                                           "--out", "lost.txt"], "lost.txt", 1),
     "task-pdf-boxes": ("verify.py", ["pdf", "pdf/proof.pdf", "--format", "boxes", "--out", "boxes.txt"], "boxes.txt", 1),
     "task-error-broken-fonts": ("fontindex.py", ["--font-dir", "fonts", "--format", "unreadable", "--out", "broken.txt"], "broken.txt", 0),
@@ -327,7 +327,9 @@ def test_statement_pdf_hides_its_objects_and_text():
     reader = PdfReader(io.BytesIO(data))
     text = "".join(page.extract_text() for page in reader.pages)
     expected = {c for c in read("task-pdf-lost-chars", "expected.txt").decode("utf-8") if not c.isspace()}
-    assert sorted(f"U+{ord(c):04X}" for c in expected - set(text)) == sorted(EVAL_ANSWERS["task-pdf-lost-chars"])
+    # the text alone (pypdf here, pdftotext on the eval machine) shows only the dropped characters
+    assert sorted(f"U+{ord(c):04X}" for c in expected - set(text)) == sorted(STATEMENT_LOST_IN_TEXT)
+    assert set(STATEMENT_LOST_IN_TEXT) < set(EVAL_ANSWERS["task-pdf-lost-chars"])
     assert len(expected) >= 120
     page2 = reader.pages[1].extract_text()
     assert "출" in reader.pages[0].extract_text() and "출장" not in page2 and "장 지원비" in page2  # lost on page 2 only
@@ -337,6 +339,34 @@ def test_statement_pdf_hides_its_objects_and_text():
     cmaps = b"".join(font.get_object()["/ToUnicode"].get_object().get_data()
                      for font in reader.pages[0]["/Resources"]["/Font"].values() if "/ToUnicode" in font.get_object())
     assert b"beginbfchar" in cmaps and re.search(rb"> \[<", cmaps) and re.search(rb"<[0-9A-F]{4}> <[0-9A-F]{4}> <[0-9A-F]{4}>\n", cmaps)
+
+
+def test_statement_pdf_prints_some_characters_of_its_text_as_empty_boxes():
+    """Read independently of verify.py (pypdf objects + the small CMap reader): the characters whose
+    CIDToGIDMap entry is 0 or past the end of the map are drawn as glyph 0, although their text is there."""
+    from fontTools.ttLib import TTFont
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(read("task-pdf-lost-chars", "pdf/statement.pdf")))
+    text = "".join(page.extract_text() for page in reader.pages)
+    boxed: set[str] = set()
+    for font in reader.pages[0]["/Resources"]["/Font"].values():
+        font = font.get_object()
+        cid_font = font["/DescendantFonts"][0].get_object()
+        gid_map = cid_font["/CIDToGIDMap"].get_object().get_data()
+        embedded = TTFont(io.BytesIO(cid_font["/FontDescriptor"]["/FontFile2"].get_object().get_data()))
+        to_unicode = _to_unicode(font["/ToUnicode"].get_object().get_data())
+        for cid, ch in to_unicode.items():
+            gid = struct.unpack_from(">H", gid_map, 2 * cid)[0] if 2 * cid + 2 <= len(gid_map) else 0
+            if gid == 0:
+                boxed.add(ch)
+            else:
+                assert embedded.getGlyphOrder()[gid] == embedded.getBestCmap()[ord(ch)]  # the right glyph
+    assert all(ch in text for ch in boxed)  # every box still copies out as text
+    expected = set(read("task-pdf-lost-chars", "expected.txt").decode("utf-8"))
+    lost = {chr(int(c[2:], 16)) for c in STATEMENT_LOST_IN_TEXT}
+    assert boxed == set("꿍③☎〒") and boxed <= expected
+    assert sorted((f"U+{ord(c):04X}" for c in boxed | lost), key=lambda s: int(s[2:], 16)) == EVAL_ANSWERS["task-pdf-lost-chars"]
 
 
 def test_proof_pdf_text_is_complete_but_the_glyphs_are_boxes():
@@ -442,13 +472,25 @@ def test_broken_and_sound_fonts_look_alike_from_outside():
     assert _table_checksum(ulric[off : off + ln]) != crc
     assert read(case, "fonts/Marlo-Book.ttf")[:4] == b"OTTO"
     assert read(case, "fonts/Wren-Medium.otf") == b"" and read(case, "fonts/Vesna-Regular.ttf").startswith(b"<!DOCTYPE html>")
+    odile = read(case, "fonts/Odile-Medium.ttf")
+    found = tables(odile, 0)
+    assert odile[:4] == b"\x00\x01\x00\x00"
+    for tag in (b"head", b"cmap", b"loca"):  # whole: what file, fc-query and Pillow look at
+        _crc, off, ln = found[tag]
+        assert off + ln <= len(odile), tag
+    _crc, off, ln = found[b"glyf"]
+    assert off < len(odile) < off + ln  # the outlines run past the end
+    assert all(found[tag][1] >= len(odile) for tag in (b"name", b"post"))  # gone entirely
+
+
+CUT_IN_GLYF = "Odile-Medium.ttf"  # Pillow opens it without an error, then draws nothing
 
 
 def test_pillow_opens_the_sound_fonts_and_rejects_the_broken_ones():
     from PIL import ImageFont
 
     folder = EVALS / "task-error-broken-fonts" / "fonts"
-    broken = {Path(p).name for p in EVAL_ANSWERS["task-error-broken-fonts"]}
+    broken = {Path(p).name for p in EVAL_ANSWERS["task-error-broken-fonts"]} - {CUT_IN_GLYF}
     for path in sorted(folder.iterdir()):
         faces = len(face_offsets(path.read_bytes())) if path.stat().st_size >= 12 else 1
         if path.name in broken:
@@ -457,3 +499,31 @@ def test_pillow_opens_the_sound_fonts_and_rejects_the_broken_ones():
         else:
             for index in range(faces):
                 ImageFont.truetype(str(path), 20, index=index)
+
+
+def test_the_font_cut_off_inside_its_outlines_opens_in_pillow_but_draws_nothing():
+    """The trap the easy checks miss: Pillow (FreeType) opens it, so 'can it be opened?' says yes, but
+    no outline survives — every label drawn with it is blank. A sound font draws ink."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    folder = EVALS / "task-error-broken-fonts" / "fonts"
+
+    def ink(name: str):
+        font = ImageFont.truetype(str(folder / name), 40)
+        image = Image.new("L", (400, 60), 0)
+        ImageDraw.Draw(image).text((5, 5), "견적서 AB", font=font, fill=255)
+        return image.getbbox()
+
+    assert ink(CUT_IN_GLYF) is None
+    assert ink("Halden-Regular.ttf") is not None
+
+
+def test_fc_query_lists_the_font_cut_off_inside_its_outlines():
+    """fontconfig (what fc-query and fc-list report) indexes it with its full charset. Checked only when
+    fc-query is installed; the eval machine has it."""
+    fc_query = shutil.which("fc-query")
+    if fc_query is None:
+        pytest.skip("fc-query is not installed")
+    path = EVALS / "task-error-broken-fonts" / "fonts" / CUT_IN_GLYF
+    r = subprocess.run([fc_query, "-f", "%{fontformat} %{charset}\n", str(path)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and r.stdout.startswith("TrueType ") and "acac" in r.stdout  # 견 "is there"

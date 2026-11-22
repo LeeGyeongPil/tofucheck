@@ -36,6 +36,7 @@ from _common import (
     project_path,
     read_stdin_text,
     read_text_file,
+    require_files,
     run_main,
     shaping_notes,
     t,
@@ -308,6 +309,8 @@ def _main(argv: list[str], lang: str) -> int:
     given = [args.text is not None, args.file is not None, args.stdin]
     if sum(given) != 1:
         raise ToolError("err_exactly_one")
+    # 글꼴 색인·OS 폴더 탐색보다 먼저: 없는 --file·--font 를 한 줄에 모두 알리고 끝낸다
+    require_files(text_paths=[args.file], font_specs=args.font)
     if args.text is not None:
         text = args.text
     elif args.file is not None:

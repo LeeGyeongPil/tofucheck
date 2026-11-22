@@ -46,11 +46,15 @@ evalset/task-faces-reportlab/     Orrin.ttc (4 faces), Quill.ttc (3 faces; face 
                                   fonts that draw "봄 한정 𠮷野家 ② 5㎡ ＡＢ" alone in reportlab: Orrin.ttc 2, Tovah-Regular.otf 0
                                   (Pillow: Orrin.ttc 2, Quill.ttc 1, Sable-Text.ttf 0, Tovah-Regular.otf 0)
 evalset/task-pdf-lost-chars/      expected.txt and pdf/statement.pdf (PDF 1.5: object stream, xref stream, ASCII85+Flate
-                                  contents, Form XObject footer, bfchar/bfrange/bfrange-array ToUnicode)
-                                  lost: U+2116 U+33A1 U+9AD9 U+AD0C U+B620 U+FF05 (U+CD9C is lost on page 2 only)
+                                  contents, Form XObject footer, bfchar/bfrange/bfrange-array ToUnicode, embedded TrueType
+                                  fonts with CIDToGIDMap streams)
+                                  absent from the text: U+2116 U+33A1 U+9AD9 U+AD0C U+B620 U+FF05 (U+CD9C on page 2 only)
+                                  in the text but printed as boxes: U+2462 U+260E U+AFCD (map value 0), U+3012 (past the map)
+                                  not printed (the answer): both lists, 10 code points
 evalset/task-pdf-boxes/           pdf/proof.pdf (subset CIDs, CIDToGIDMap streams, embedded TrueType fonts that have every glyph;
                                   the font name /F1 is Halden on page 1 but Quill on page 2 and in the footer form)
                                   printed as boxes: U+2460 U+33A1 U+B9E4 U+CD9C U+FF21 (U+ACB0 maps to 0 but is never drawn)
-evalset/task-error-broken-fonts/  unreadable: Halden-Light.ttf (cut off inside its cmap), Vesna-Regular.ttf (HTML),
+evalset/task-error-broken-fonts/  unreadable: Halden-Light.ttf (cut off inside its cmap), Odile-Medium.ttf (cut off inside
+                                  glyf: fc-query and Pillow open it, it draws nothing), Vesna-Regular.ttf (HTML),
                                   Wren-Medium.otf (empty); sound: Halden-Regular.ttf, Marlo-Book.ttf (CFF), Orrin.ttc,
                                   Tamsin.ttf ('true' header), Ulric-Bold.TTF (wrong checksums)

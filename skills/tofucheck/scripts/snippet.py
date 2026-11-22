@@ -34,6 +34,7 @@ from _common import (
     parse_cp,
     parse_font_spec,
     read_text_file,
+    require_files,
     run_main,
     t,
 )
@@ -311,6 +312,15 @@ def _main(argv: list[str], lang: str) -> int:
     add_common_options(parser, lang, with_format=False)
     args = parser.parse_args(argv)
     lang = args.lang or lang
+
+    # 실제로 쓸 입력 파일(--from 또는 --file, 그리고 --font)이 없으면 한 줄에 모두 알리고 끝낸다
+    text_file = args.file if args.text is None else None  # --text 가 있으면 --file 은 읽지 않는다
+    if args.from_file:
+        require_files(text_paths=[args.from_file])
+    elif args.font_dir:
+        require_files(text_paths=[text_file])
+    elif args.font:
+        require_files(text_paths=[text_file], font_specs=args.font)
 
     uncovered: list[str] = []
     if args.from_file:

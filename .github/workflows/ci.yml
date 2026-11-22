@@ -19,8 +19,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
+      # 액션은 전체 커밋 SHA 로 고정한다(태그가 옮겨져도 같은 코드, SHA 고정 정책에서도 실행됨). 버전은 주석으로 남긴다.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (= v7)
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0 (= v7)
         with:
           version: "0.13.6"
           python-version: "3.12"
@@ -36,7 +37,9 @@ jobs:
         # macOS 의 시스템 python3 는 3.9 — 스크립트가 거기서도 같은 바이트를 내는지 확인
         run: |
           uv python install 3.9
-          export TOFUCHECK_OLD_PYTHON="$(uv python find 3.9)"
+          # 대입과 export 를 나눠 uv python find 가 실패하면 그 자리에서 멈추게 한다(SC2155)
+          TOFUCHECK_OLD_PYTHON="$(uv python find 3.9)"
+          export TOFUCHECK_OLD_PYTHON
           test -n "$TOFUCHECK_OLD_PYTHON"
           uv run pytest -q -rs tests/test_answers.py -k python_3_9
       - name: Agent Skills spec (skills-ref, pinned)
