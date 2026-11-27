@@ -36,7 +36,7 @@
 /plugin install tofucheck@tofucheck-skill
 ```
 
-**Agent Skills 표준을 읽는 다른 에이전트** — `skills/tofucheck` 폴더를 에이전트의 스킬 폴더(예: 프로젝트의 `.agents/skills/`)에 복사합니다. Codex CLI 도 같은 폴더를 읽습니다. `skills/tofucheck` 를 `.agents/skills/` 에 복사하세요.
+**Agent Skills 표준을 읽는 다른 에이전트** — `skills/tofucheck` 폴더를 에이전트의 스킬 폴더(예: 프로젝트의 `.agents/skills/`)에 복사합니다.
 
 스크립트는 Python 3.9 이상과 표준 라이브러리만 있으면 됩니다(macOS 에 기본으로 들어 있는 `python3` 도 됩니다). 글꼴 표는 내장 파서가, PDF 는 내장 리더가 읽습니다. 그 밖의 것은 import 하지 않으므로 순수 `python3` 은 설치도 네트워크도 필요 없습니다(`uv run` 도 됩니다. uv 설치: `curl -LsSf https://astral.sh/uv/install.sh | sh`). 스크립트는 설치된 글꼴만 읽습니다.
 
@@ -331,12 +331,12 @@ error: not a font file: …/tests/fixtures/brand-damaged/BrandGothic-Regular.ttf
 | 필요할 때 불림 | 14/14 |
 | 필요 없을 때 안 불림 | 14/14 |
 | 스킬로 푼 작업 | 5/5 |
-| 스킬 없이 푼 작업(기준선) | 2/5 |
+| 스킬 없이 푼 작업(기준선) | 3/5 |
 | 평균 점수 차이(Δ) | +0.30 |
 | 가짜 스크립트를 잡아낸 비율 | 4/5 |
-| Codex CLI | 작업 5/5 통과 · 확인됨 |
+| Codex CLI | 미검증 |
 
-Claude Code 2.1.322 · sonnet · 케이스마다 3회 · 2026-11-22 측정 · codex-cli 0.154.0
+Claude Code 2.1.332 · sonnet · 케이스마다 3회 · 2026-11-27 측정 · codex-cli 0.154.0
 <!-- skill-eval:end -->
 
 

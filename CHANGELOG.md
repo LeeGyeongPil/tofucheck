@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-11-27
+
+### Changed
+- `SKILL.md` description now also covers "does this font cover every character of my text", "which font does this text need" and "which font files in a folder are damaged", so the skill starts for those questions.
+- README: the verified-behavior table shows the latest evaluation (triggers 14/14, quiet 14/14, tasks 5/5, baseline 3/5, broken-script check 4/5); Codex CLI is listed as not verified and its install line is removed.
+
 ## [0.1.2] - 2026-11-22
 
 ### Added

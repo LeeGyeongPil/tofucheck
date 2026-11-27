@@ -36,7 +36,7 @@ An agent without these scripts tends to fall into four traps. The scripts take e
 /plugin install tofucheck@tofucheck-skill
 ```
 
-**Other agents that read the Agent Skills standard** — copy `skills/tofucheck` into the agent's skills folder (for example `.agents/skills/` in a project). Codex CLI reads the same folder: copy `skills/tofucheck` to `.agents/skills/`.
+**Other agents that read the Agent Skills standard** — copy `skills/tofucheck` into the agent's skills folder (for example `.agents/skills/` in a project).
 
 The scripts need only Python 3.9+ and the standard library (the `python3` that ships with macOS works): font tables are read by a built-in parser, and PDFs by a built-in reader. Nothing else is imported, so plain `python3` needs no install and no network (`uv run` works as well; install uv with `curl -LsSf https://astral.sh/uv/install.sh | sh`). The scripts read installed fonts only.
 
@@ -331,12 +331,12 @@ Other setting: `TOFUCHECK_CACHE_DIR` sets the font index cache folder (default: 
 | Triggers when it should | 14/14 |
 | Stays quiet when it should not | 14/14 |
 | Tasks solved with the skill | 5/5 |
-| Tasks solved without it (baseline) | 2/5 |
+| Tasks solved without it (baseline) | 3/5 |
 | Mean score gain (Δ) | +0.30 |
 | Tasks that catch a broken script | 4/5 |
-| Codex CLI | 5/5 tasks · verified |
+| Codex CLI | not verified |
 
-Measured 2026-11-22 with Claude Code 2.1.322 · sonnet · 3 runs per case · codex-cli 0.154.0
+Measured 2026-11-27 with Claude Code 2.1.332 · sonnet · 3 runs per case · codex-cli 0.154.0
 <!-- skill-eval:end -->
 
 
