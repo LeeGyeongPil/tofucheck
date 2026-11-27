@@ -466,8 +466,8 @@ def test_running_the_command_inside_the_skill_folder_is_refused():
 # --- SKILL.md says what the commands above do ---------------------------------------------------
 
 # sha256 of the SKILL.md frontmatter (name, description, license, compatibility) as measured by the
-# v2 skill-eval (trigger recall 1.0, no false triggers). v3 and v4 must not change it.
-FRONTMATTER_SHA256 = "e970b8283215e7f3534b39cdc5a5c72c13f47fd1061296145d4ca3bdf52af610"
+# v2 skill-eval, then widened in the soak fix (unreadable-font and coverage-check wording). Change it only deliberately.
+FRONTMATTER_SHA256 = "5d89e88ce92fb7d2f7c8a2fa7d5965a80827dbad28b5ca08a9506c11ce5772db"
 
 
 def test_skill_md_frontmatter_is_unchanged():
