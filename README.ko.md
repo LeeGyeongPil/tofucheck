@@ -330,10 +330,10 @@ error: not a font file: …/tests/fixtures/brand-damaged/BrandGothic-Regular.ttf
 |---|---|
 | 필요할 때 불림 | 14/14 |
 | 필요 없을 때 안 불림 | 14/14 |
-| 스킬로 푼 작업 | 5/5 |
-| 스킬 없이 푼 작업(기준선) | 3/5 |
-| 평균 점수 차이(Δ) | +0.30 |
-| 가짜 스크립트를 잡아낸 비율 | 4/5 |
+| 스킬로 푼 작업 | 6/6 |
+| 스킬 없이 푼 작업(기준선) | 3/6 |
+| 평균 점수 차이(Δ) | +0.38 |
+| 가짜 스크립트를 잡아낸 비율 | 6/6 |
 | Codex CLI | 미검증 |
 
 Claude Code 2.1.332 · sonnet · 케이스마다 3회 · 2026-11-27 측정 · codex-cli 0.154.0
@@ -350,9 +350,9 @@ Claude Code 2.1.332 · sonnet · 케이스마다 3회 · 2026-11-27 측정 · co
 uv sync && uv run pytest
 ```
 
-`pyproject.toml` 에 이미 `-q` 가 들어 있어 `uv run pytest` 만 실행해도 마지막에 `439 passed` 같은 줄이 나옵니다. `-q` 를 또 붙이면(`-qq`) 이 줄이 사라집니다.
+`pyproject.toml` 에 이미 `-q` 가 들어 있어 `uv run pytest` 만 실행해도 마지막에 `474 passed` 같은 줄이 나옵니다. `-q` 를 또 붙이면(`-qq`) 이 줄이 사라집니다.
 
-`evals/` 폴더에 발동 14개·미발동 14개·작업 5개 케이스(작업마다 서로 독립인 함정 여럿, 정확 일치로 채점. `task-pdf-lost-chars` 는 인쇄물에 안 보이는 글자 10개, `task-error-broken-fonts` 는 읽을 수 없는 파일 4개를 묻습니다)와 픽스처가 `claude plugin eval` 형식으로 들어 있습니다. 픽스처는 `uv run python tests/make_fixtures.py` 로 만듭니다.
+`evals/` 폴더에 발동 14개·미발동 14개·작업 6개 케이스(작업마다 서로 독립인 함정 여럿, 정확 일치로 채점. `task-pdf-lost-chars` 는 인쇄물에 안 보이는 글자 10개, `task-error-broken-fonts` 는 읽을 수 없는 파일 4개, `task-memo-reportlab` 은 이름·확장자·표만 보면 쓸 수 있을 듯하거나 없을 듯한 글꼴 폴더로 reportlab 이 그리지 못하는 메모 글자 5개를 묻습니다)와 픽스처가 `claude plugin eval` 형식으로 들어 있습니다. 픽스처는 `uv run python tests/make_fixtures.py` 로 만듭니다.
 
 ## 라이선스
 

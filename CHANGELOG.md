@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.1.4] - 2026-11-28
+
+### Added
+- Evaluation: a Korean-language reportlab task case, `task-memo-reportlab` (5 memo characters reportlab cannot draw). Its font folder holds traps in both directions: characters that look drawable and are not (glyph 0 entries, CFF outlines in a `.ttf`, a supplementary character only in a table reportlab does not read) and characters that look undrawable and are drawable (TrueType outlines in a `.otf`, face 1 of a collection, a font with no Windows cmap table). The answer is checked against reportlab 5.1 itself.
+- Evaluation: every task case has a `script-wrote` trace grader (with-only, weight 3) that passes only when the script's own `wrote: <answer file>` line is in the session and the agent did not rewrite the file afterwards, so a run with broken scripts no longer passes by solving the question by hand. Scores of the normal with/without comparison are unchanged.
+
+### Changed
+- README: the verified-behavior table shows the latest evaluation (tasks 6/6, baseline 3/6, broken-script check 6/6, Δ +0.38).
+
 ## [0.1.3] - 2026-11-27
 
 ### Changed

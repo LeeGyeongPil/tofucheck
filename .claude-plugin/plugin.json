@@ -1,6 +1,6 @@
 {
   "name": "tofucheck",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Finds missing glyphs (tofu boxes) by reading font cmap tables, picks fonts that really cover your text, and verifies PDFs and logs after rendering.",
   "author": {"name": "LeeGyeongPil"},
   "license": "MIT",
