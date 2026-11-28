@@ -436,6 +436,24 @@ def ucs4_only_in_unicode_platform(fb: FontBuilder) -> FontBuilder:
     return fb
 
 
+def unicode_platform_only(fb: FontBuilder) -> FontBuilder:
+    """Keep only Unicode-platform (0, x) cmap tables: drop (3, 1) and move (3, 10) to (0, 4).
+
+    There is no Windows table at all. reportlab then reads its last platform 0 table, the full
+    format 12 one, so it draws the supplementary characters too — although its own docstring talks
+    only about "platform 3, encoding 1, format 4 or platform 0 any encoding format 4"."""
+    tables = []
+    for sub in fb.font["cmap"].tables:
+        if (sub.platformID, sub.platEncID) == (3, 1):
+            continue
+        if (sub.platformID, sub.platEncID) == (3, 10):
+            sub.platformID, sub.platEncID = 0, 4
+        tables.append(sub)
+    fb.font["cmap"].tables = tables
+    assert {(s.platformID, s.platEncID, s.format) for s in tables} == {(0, 3, 4), (0, 4, 12)}
+    return fb
+
+
 def font_bytes(fb: FontBuilder) -> bytes:
     import io
 
@@ -571,6 +589,59 @@ def build_faces_reportlab(case: Path, last_resort: bytes) -> dict[str, bytes]:
         "fonts/Quill.ttc": ttc_bytes(quill),
         "fonts/Sable-Text.ttf": font_bytes(build_otf("Sable Text", "Sable-Text", full)),  # CFF in a .ttf: not for reportlab
         "fonts/Tovah-Regular.otf": font_bytes(build_ttf("Tovah Regular", "Tovah-Regular", full)),  # glyf in a .otf: fine
+        "fonts/LastResort.ttf": last_resort,
+    }
+
+
+# --- T6 task-memo-reportlab --------------------------------------------------------------
+# Delivery memos printed with reportlab (the Korean-language font case). Every rule of the
+# reportlab view is needed at once, in both directions: some characters look drawable and are
+# not, others look undrawable and are.
+
+GEUN = "\U0002123D"  # 𡈽 — only in Lumen, whose cmap has Unicode-platform tables only: reportlab reads it
+TTEOK = "\U00024B62"  # 𤭢 — only in Brio face 1, in a (0, 4) table next to a BMP-only (3, 1) table
+MEMO_LINES = [
+    "101호 박서준: ※ 부재 시 경비실에 맡겨 주세요",  # ※ only as glyph 0 (Kesta) and in the CFF Dalla
+    "102호 이도윤: 냉장 보관 2℃ 이하",  # ℃ only in the CFF Dalla
+    "103호 최유나: ♨ 데워서 드세요",  # ♨ only in Corva (glyf outlines in a .otf file): drawable
+    "104호 정민호: ㉠동 3층 계단 옆",  # ㉠ only in Brio face 1: drawable with subfontIndex=1
+    "105호 강예린: ㉮구역 창고 앞",  # ㉮ only as glyph 0 (Brio face 0) and in the CFF Dalla
+    f"106호 {GEUN}상회: 오후 3시 이후",  # 𡈽 only in Lumen (no Windows cmap): drawable
+    f"107호 {TTEOK}식당: 빠른 배송",  # 𤭢 only where reportlab does not look (Brio face 1's (0, 4) table)
+    f"108호 김지후: {HOKKE} 정식 주문",  # 𩸽 only in LastResort
+]
+
+
+def memo_txt() -> str:
+    return "\n".join(MEMO_LINES) + "\n"
+
+
+def build_memo_reportlab(case: Path, last_resort: bytes) -> dict[str, bytes]:
+    text = memo_txt()
+    chars = sorted({c for c in text if c != "\n"}, key=ord)
+    plain = [c for c in chars if ord(c) < 0x80 or 0xAC00 <= ord(c) <= 0xD7A3]  # ASCII and Hangul syllables
+    assert set(chars) - set(plain) == set("※℃♨㉠㉮") | {GEUN, TTEOK, HOKKE}, set(chars) - set(plain)
+    # Kesta: glyf, ASCII + every Hangul syllable; ※ sits between › and ‼ in a format 4 range but maps to glyph 0
+    kesta = with_glyph_zero(build_ttf("Kesta Regular", "Kesta-Regular", plain + ["›", "‼"]), "※")
+    brio = [
+        # face 0: ㉮ between ㉭ and ㉯, mapped to glyph 0
+        with_glyph_zero(build_ttf("Brio Text", "Brio-Text", ASCII + ["㉭", "㉯"]), "㉮"),
+        # face 1: ㉠ for real; 𤭢 only in the (0, 4) format 12 table, the (3, 1) table is BMP only
+        ucs4_only_in_unicode_platform(build_ttf("Brio Display", "Brio-Display", ASCII + ["㉠", "㉡", TTEOK])),
+    ]
+    # Dalla: CFF outlines in a file called .ttf; holds every BMP character of the memos
+    dalla = build_otf("Dalla Sans", "Dalla-Sans", [c for c in chars if ord(c) <= 0xFFFF])
+    # Corva: TrueType (glyf) outlines in a file called .otf
+    corva = build_ttf("Corva Text", "Corva-Text", ASCII + ["♨", "♧"])
+    # Lumen: glyf, only Unicode-platform cmap tables ((0, 3) format 4 and (0, 4) format 12)
+    lumen = unicode_platform_only(build_ttf("Lumen Book", "Lumen-Book", ASCII + list("상회") + [GEUN]))
+    return {
+        "memo.txt": text.encode("utf-8"),
+        "fonts/Kesta-Regular.ttf": font_bytes(kesta),
+        "fonts/Brio.ttc": ttc_bytes(brio),
+        "fonts/Dalla-Sans.ttf": font_bytes(dalla),
+        "fonts/Corva-Text.otf": font_bytes(corva),
+        "fonts/Lumen-Book.ttf": font_bytes(lumen),
         "fonts/LastResort.ttf": last_resort,
     }
 
@@ -976,6 +1047,9 @@ EVAL_ANSWERS: dict[str, list[str]] = {
     "task-pdf-lost-chars": ["U+2116", "U+2462", "U+260E", "U+3012", "U+33A1", "U+9AD9", "U+AD0C", "U+AFCD", "U+B620", "U+FF05"],
     "task-pdf-boxes": ["U+2460", "U+33A1", "U+B9E4", "U+CD9C", "U+FF21"],
     "task-error-broken-fonts": ["fonts/Halden-Light.ttf", "fonts/Odile-Medium.ttf", "fonts/Vesna-Regular.ttf", "fonts/Wren-Medium.otf"],
+    # ※ ㉮ glyph 0 or CFF only, ℃ CFF only, 𤭢 not in the table reportlab reads, 𩸽 LastResort only
+    # (♨ ㉠ 𡈽 look like traps too, but reportlab draws them)
+    "task-memo-reportlab": ["U+203B", "U+2103", "U+326E", "U+24B62", "U+29E3D"],
 }
 # What pdftotext and pypdf say about the statement: only the characters absent from its text.
 STATEMENT_LOST_IN_TEXT = ["U+2116", "U+33A1", "U+9AD9", "U+AD0C", "U+B620", "U+FF05"]
@@ -993,6 +1067,7 @@ def build_evalset(out: Path) -> dict[str, dict[str, bytes]]:
         "task-pdf-lost-chars": build_pdf_lost_chars(root, last_resort),
         "task-pdf-boxes": build_pdf_boxes(root, last_resort),
         "task-error-broken-fonts": build_error_broken_fonts(root, last_resort, t1, t2),
+        "task-memo-reportlab": build_memo_reportlab(root, last_resort),
     }
     for case, files in cases.items():
         for rel, data in files.items():
@@ -1013,6 +1088,8 @@ EVAL_TASKS: dict[str, list[str]] = {
     "task-pdf-boxes": ["pdf/proof.pdf"],
     "task-error-broken-fonts": ["fonts/Halden-Light.ttf", "fonts/Halden-Regular.ttf", "fonts/Marlo-Book.ttf", "fonts/Odile-Medium.ttf",
                                 "fonts/Orrin.ttc", "fonts/Tamsin.ttf", "fonts/Ulric-Bold.TTF", "fonts/Vesna-Regular.ttf", "fonts/Wren-Medium.otf"],
+    "task-memo-reportlab": ["memo.txt", "fonts/Brio.ttc", "fonts/Corva-Text.otf", "fonts/Dalla-Sans.ttf", "fonts/Kesta-Regular.ttf",
+                            "fonts/LastResort.ttf", "fonts/Lumen-Book.ttf"],
 }
 
 

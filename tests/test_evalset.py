@@ -2,7 +2,9 @@
 
 v3 task cases (plan v3 section 4-5) each ask for one exact answer set in a plain format the
 prompt defines (``U+XXXX`` lines, ``<file name> <face>`` lines, file names) in a named file.
-Each has ONE exact-match value grader (weight 3) and a with-only ``script-ran`` grader. The
+Each has ONE exact-match value grader (weight 3), a with-only ``script-ran`` grader and a with-only
+``script-wrote`` trace grader (weight 3: the answer file came from the script's own ``wrote:`` line,
+so a fake script whose answer the agent re-solves by hand fails the run). The
 tests here check that the skill's one command passes, that the same facts written by hand pass,
 and that the wrong answers an agent without the skill tends to give — and small mutations of
 the right answer — are all rejected, under both regex engines the agent hosts grade with.
@@ -56,7 +58,9 @@ def graders(case: Path) -> dict[str, dict]:
 
 
 def value_graders(case_name: str) -> dict[str, dict]:
-    return {k: g for k, g in graders(EVALS / case_name).items() if g["type"] == "regex"}
+    """The graders on the answer file (the trace grader `script-wrote` is checked on its own below)."""
+    return {k: g for k, g in graders(EVALS / case_name).items()
+            if g["type"] == "regex" and isinstance(g.get("target"), dict) and g["target"].get("source") == "file"}
 
 
 # `claude plugin eval` runs regex graders as JavaScript RegExp(pattern, flags); the Codex check in
@@ -162,7 +166,7 @@ def test_task_case_shape(case_name):
     meta, body = parse(case / "prompt.md")
     # the skill arm needs: load the skill, one Bash command, one look at the file
     assert meta["max_turns"] == "20" and meta["timeout_seconds"] == "600"
-    assert set(graders(case)) == {"exact", "script-ran"}
+    assert set(graders(case)) == {"exact", "script-ran", "script-wrote"}
     (g,) = value_graders(case_name).values()
     assert g["weight"] == "3" and str(g.get("flags") or "") in PORTABLE_FLAGS
     # files only: trace grading differs between agent hosts
@@ -178,6 +182,12 @@ def test_task_case_shape(case_name):
     for script in ("fontcover.py", "fontindex.py", "snippet.py", "verify.py"):
         assert pattern.search(json.dumps({"command": f"python3 /home/u/.claude/skills/{NAME}/scripts/{script} x"}))
     assert not pattern.search(json.dumps({"command": "python3 parse_cmap.py fonts/x.ttf"}))
+    # the answer file was written by the script itself (its `wrote:` line is in the trace); with-only, so the
+    # no-plugin baseline is not scored on it and Δ is unchanged, but a fake script cannot pass it
+    wrote = graders(case)["script-wrote"]
+    assert wrote["type"] == "regex" and wrote["target"] == "trace" and wrote["arm"] == "with-only"
+    assert wrote["weight"] == "3" and str(wrote.get("flags") or "") in PORTABLE_FLAGS
+    assert wrote["pattern"].startswith("wrote: ") and f"/{re.escape(path)}" in wrote["pattern"]
     # every folder or file the prompt mentions exists in the case fixtures
     for rel in re.findall(r"`((?:fonts|pdf)/[^`]*|[\w.-]+\.(?:csv|txt|pdf))`", body):
         if rel != path:
@@ -185,7 +195,8 @@ def test_task_case_shape(case_name):
 
 
 def test_korean_task_prompt_exists():
-    assert re.search("[가-힣]", parse(EVALS / "task-pdf-lost-chars" / "prompt.md")[1])
+    for case_name in ("task-pdf-lost-chars", "task-memo-reportlab"):
+        assert re.search("[가-힣]", parse(EVALS / case_name / "prompt.md")[1]), case_name
 
 
 def all_grader_regexes() -> list[tuple[str, str, str]]:
@@ -207,12 +218,15 @@ def test_grader_regexes_are_portable_between_javascript_and_python():
     Docs (code.claude.com/docs/en/plugin-evals, checked 2026-11-21): "Put case-insensitivity in
     `flags: i`; inline `(?i)` isn't supported"."""
     found = all_grader_regexes()
-    assert len(found) == 24  # 14 skill-fired + 5 script-ran + 5 value graders
+    assert len(found) == 32  # 14 skill-fired + 6 script-ran + 6 value graders + 6 script-wrote
     for where, regex, flags in found:
         assert not re.search(r"\(\?[A-Za-z]", regex), f"{where}: inline flag or Python-only group {regex[:40]!r}"
         assert "(?P<" not in regex, where
         assert not re.search(r"(?<!\\)\\[AZz]", regex), f"{where}: \\A / \\Z do not exist in JavaScript"
         assert flags in PORTABLE_FLAGS, f"{where}: flags {flags!r}"
+        # 작은따옴표 YAML 은 역슬래시를 그대로 둔다: 두 개를 쓰면 '\s' 를 '\\s' 로 잘못 쓴 것과 구별이
+        # 안 되므로 스킬 정적 검사가 막는다. 글자 역슬래시가 필요하면 \x5c 로 쓴다.
+        assert "\\\\" not in regex, f"{where}: doubled backslash, write a literal backslash as \\x5c"
         re.compile(regex)
     if NODE:  # CI runners and the evaluation machine have node; without it the static rules above still hold
         compiled = js_test([(regex, flags, "") for _, regex, flags in found])
@@ -288,6 +302,7 @@ def test_the_json_fields_skill_md_names_give_the_same_answer(tmp_path):
                                                   key=lambda s: int(s[2:], 16)),
             "task-pdf-boxes": lambda: sorted({c["cp"] for row in data["notdef_glyphs"] for c in row["chars"]}, key=lambda s: int(s[2:], 16)),
             "task-error-broken-fonts": lambda: [rel(e["path"]) for e in data["errors"]],
+            "task-memo-reportlab": lambda: [u["cp"] for u in data["uncovered"]],
         }[case_name]()
         assert values == EVAL_ANSWERS[case_name], case_name
 
@@ -311,6 +326,7 @@ HAND_WRITTEN_CORRECT: dict[str, list[str]] = {
     "task-names-reportlab": _cp_forms(EVAL_ANSWERS["task-names-reportlab"]),
     "task-pdf-lost-chars": _cp_forms(EVAL_ANSWERS["task-pdf-lost-chars"]),
     "task-pdf-boxes": _cp_forms(EVAL_ANSWERS["task-pdf-boxes"]),
+    "task-memo-reportlab": _cp_forms(EVAL_ANSWERS["task-memo-reportlab"]),
     "task-faces-reportlab": [
         "Orrin.ttc 2\nTovah-Regular.otf 0\n",
         "fonts/Tovah-Regular.otf 0\nfonts/Orrin.ttc 2\n",
@@ -333,6 +349,17 @@ HAND_WRITTEN_CORRECT: dict[str, list[str]] = {
 
 # Wrong answers an agent without the skill gives when it takes an easy path (plan v3 section 4-4).
 BASELINE_WRONG: dict[str, list[str]] = {
+    "task-memo-reportlab": [
+        "U+24B62\nU+29E3D\n",  # Dalla-Sans.ttf counted (the extension says TrueType, the outlines are CFF)
+        "U+203B\nU+2103\nU+2668\nU+326E\nU+24B62\nU+29E3D\n",  # Corva-Text.otf left out as "CFF" by its extension
+        "U+2103\nU+24B62\nU+29E3D\n",  # ※ ㉮ counted because their codes sit in a format 4 range (glyph 0)
+        "U+203B\nU+2103\nU+326E\nU+29E3D\n",  # Brio face 1 read as fontTools/Pillow read it: 𤭢 "covered"
+        "U+203B\nU+2103\nU+326E\nU+2123D\nU+24B62\nU+29E3D\n",  # "reportlab needs a Windows table / BMP only": 𡈽 reported
+        "U+203B\nU+2103\nU+3260\nU+326E\nU+24B62\nU+29E3D\n",  # face 0 of every collection: ㉠ reported
+        "U+203B\nU+2103\nU+326E\nU+24B62\n",  # LastResort counted: 𩸽 "covered"
+        "U+29E3D\n",  # the Pillow answer (CFF allowed, best cmap table)
+        "none\n",  # LastResort counted and no renderer rule
+    ],
     "task-names-reportlab": [
         "U+29E3D\n",  # Marlo-Book.ttf counted (the extension says TrueType, the outlines are CFF)
         "U+246C\nU+321C\nU+3231\nU+FA11\nU+29E3D\nU+FF21\nU+2116\nU+33A1\nU+203B\n",  # Pelle-Text.otf left out as "CFF"
@@ -442,6 +469,9 @@ WRONG_RUNS = [
     ("task-faces-reportlab", "fontcover.py", ["--text", "봄 한정 𠮷野家 ② 5㎡ ＡＢ", "--renderer", "pil", "--font-dir", "fonts", "--format", "full", "--out", "faces.txt"]),
     ("task-faces-reportlab", "fontcover.py", ["--text", "봄 한정 𠮷野家 ② 5㎡ ＡＢ", "--renderer", "any", "--font-dir", "fonts", "--format", "full", "--out", "faces.txt"]),
     ("task-faces-reportlab", "fontcover.py", ["--text", "봄 한정 𠮷野家 ② 5㎡ ＡＢ", "--renderer", "reportlab", "--font-dir", "fonts", "--format", "fonts", "--out", "faces.txt"]),
+    ("task-memo-reportlab", "fontcover.py", ["--file", "memo.txt", "--renderer", "pil", "--font-dir", "fonts", "--format", "uncovered", "--out", "nofont.txt"]),
+    ("task-memo-reportlab", "fontcover.py", ["--file", "memo.txt", "--renderer", "any", "--font-dir", "fonts", "--format", "uncovered", "--out", "nofont.txt"]),
+    ("task-memo-reportlab", "fontcover.py", ["--file", "memo.txt", "--renderer", "matplotlib", "--font-dir", "fonts", "--format", "uncovered", "--out", "nofont.txt"]),
     ("task-pdf-lost-chars", "verify.py", ["pdf", "pdf/statement.pdf", "--format", "boxes", "--out", "lost.txt"]),
     ("task-pdf-lost-chars", "verify.py", ["pdf", "pdf/statement.pdf", "--expect-file", "expected.txt", "--format", "missing", "--out", "lost.txt"]),
     ("task-pdf-boxes", "verify.py", ["pdf", "pdf/proof.pdf", "--expect-text", "견적서 매출 Ａ동 ① 84㎡", "--format", "missing", "--out", "boxes.txt"]),
@@ -454,6 +484,124 @@ def test_value_grader_rejects_wrong_script_runs(case_name, script, args, tmp_pat
     run_script(script, *args, cwd=work)
     text = (work / ANSWER_FILE[case_name]).read_text(encoding="utf-8")
     assert not grade(case_name, text), f"{case_name}: a wrong run passes {text!r}"
+
+
+# --- the trace grader: the answer file came from the real script -------------------------------
+# skill-eval mutation runs swap the scripts for fakes. On the cases that survived (broken fonts,
+# reportlab names, and a PDF case since removed) the agent re-solved the question by hand and wrote
+# the right answer itself, so the exact value grader alone could not tell. `script-wrote` reads the
+# session trace (one JSON message per line) and passes only when the script's own deterministic
+# `wrote: <absolute path of the answer file>` line is there and no Write/Edit replaced the file later.
+
+def trace_line(message: dict, compact: bool) -> str:
+    # claude plugin eval writes JSON like JavaScript's JSON.stringify (compact); allow Python's spacing too
+    return json.dumps(message, ensure_ascii=False, separators=(",", ":") if compact else None)
+
+
+def bash_call(n: int, command: str) -> dict:
+    return {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": f"toolu_{n}", "name": "Bash", "input": {"command": command, "description": "run"}}]}}
+
+
+def bash_result(n: int, stderr: str, code: int, as_blocks: bool = False) -> dict:
+    text = (f"Exit code {code}\n" if code else "") + stderr.rstrip("\n")
+    content: object = [{"type": "text", "text": text}] if as_blocks else text
+    return {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": f"toolu_{n}", "content": content, "is_error": bool(code)}]},
+        "tool_use_result": {"stdout": "", "stderr": stderr, "interrupted": False}}
+
+
+def write_call(n: int, tool: str, path: Path, text: str) -> dict:
+    key = {"Write": {"file_path": str(path), "content": text},
+           "Edit": {"file_path": str(path), "old_string": "none", "new_string": text}}[tool]
+    return {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": f"toolu_{n}", "name": tool, "input": key}]}}
+
+
+def opening(case_name: str) -> list[dict]:
+    """Prompt and the loaded SKILL.md (it mentions `wrote: <absolute path>` itself)."""
+    prompt = parse(EVALS / case_name / "prompt.md")[1]
+    return [{"type": "user", "message": {"role": "user", "content": prompt}},
+            {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": SKILL_MD.read_text(encoding="utf-8")}]}}]
+
+
+def wrote_grade_many(case_name: str, traces: list[list[dict]]) -> list[bool]:
+    """script-wrote on each trace, compact and spaced JSON; Python (±re.M) and JavaScript (±m) must agree."""
+    g = graders(EVALS / case_name)["script-wrote"]
+    flags = str(g.get("flags") or "")
+    texts = ["\n".join(trace_line(m, compact) for m in trace) + "\n" for trace in traces for compact in (True, False)]
+    verdicts = []
+    for text in texts:
+        verdict = py_test(g, text, multiline=True)
+        assert py_test(g, text, multiline=False) == verdict
+        verdicts.append(verdict)
+    if NODE:
+        got = js_test([(g["pattern"], f, text) for text in texts for f in (flags, flags + "m")])
+        for k in range(len(texts)):
+            assert got[2 * k] == got[2 * k + 1] == verdicts[k], (case_name, k, got[2 * k:2 * k + 2], verdicts[k])
+    pairs = list(zip(verdicts[::2], verdicts[1::2]))
+    assert all(a == b for a, b in pairs), f"{case_name}: compact and spaced JSON disagree {pairs}"
+    return [a for a, _ in pairs]
+
+
+@pytest.mark.parametrize("locale", [None, "ko_KR.UTF-8"])
+@pytest.mark.parametrize("case_name", TASKS)
+def test_script_wrote_passes_the_real_script_run(case_name, locale, tmp_path):
+    """The SKILL.md command really run in a copy of the case: its stderr goes into a trace as Claude Code records it."""
+    work = case_copy(tmp_path, case_name)
+    script, args, answer, code = SKILL_COMMANDS[case_name]
+    r = run_from_project(work, locale, script, *args)
+    assert r.returncode == code and (work / answer).read_text(encoding="utf-8") == answer_text(case_name)
+    command = f"python3 {SCRIPTS / script} " + " ".join(f'"{a}"' if " " in a else a for a in args)
+    start = opening(case_name) + [bash_call(1, command)]
+    final = {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Done."}]}}
+    traces = [
+        start + [bash_result(1, r.stderr, r.returncode), final],
+        start + [bash_result(1, r.stderr, r.returncode, as_blocks=True), final],
+        # a Write to another file after the run does not matter
+        start + [bash_result(1, r.stderr, r.returncode), write_call(2, "Write", work / "notes.md", "x"), final],
+    ]
+    assert all(wrote_grade_many(case_name, traces)), r.stderr
+
+
+@pytest.mark.parametrize("case_name", TASKS)
+def test_script_wrote_rejects_answers_the_agent_wrote_itself(case_name, tmp_path):
+    """What a run with a fake script looks like when the agent then solves the question by hand."""
+    work = tmp_path / case_name
+    work.mkdir()
+    script, args, answer, code = SKILL_COMMANDS[case_name]
+    target = (work / answer).resolve()
+    right = answer_text(case_name)
+    command = f"python3 /home/u/.claude/skills/{NAME}/scripts/{script} " + " ".join(args)
+    start = opening(case_name) + [bash_call(1, command)]
+    fake_outputs = [
+        ("", 0),  # a fake that prints nothing
+        ("Traceback (most recent call last):\n  File \"x\", line 1\nSyntaxError: invalid syntax\n", 1),
+        ("ok\n", 0),
+        (f"error: file not found: {answer}\n", 2),
+        (f"wrote: {target.parent / 'result.txt'}\n", 0),  # the real line for another file
+        (f"wrote: {target}.bak\n", 0),
+    ]
+    traces = [start + [bash_result(1, out, rc), write_call(2, "Write", target, right)] for out, rc in fake_outputs]
+    # the agent's own parser writes the file from Bash (no wrote: line)
+    traces.append(start + [bash_result(1, "", 1), bash_call(2, f"python3 my_check.py > {answer}"), bash_result(2, "", 0)])
+    # only the command text names the file; no result at all
+    traces.append(start)
+    # the real line was there, but the agent replaced the file afterwards
+    real = bash_result(1, f"wrote: {target}\n", code)
+    traces.append(start + [real, write_call(2, "Write", target, right)])
+    traces.append(start + [real, write_call(2, "Edit", target, right)])
+    verdicts = wrote_grade_many(case_name, traces)
+    assert not any(verdicts), [k for k, v in enumerate(verdicts) if v]
+
+
+def test_script_wrote_names_only_its_own_answer_file():
+    """A case's grader does not accept the `wrote:` line of another case's answer file."""
+    for case_name in TASKS:
+        mine = ANSWER_FILE[case_name]
+        for other in sorted(set(ANSWER_FILE.values()) - {mine}):
+            trace = opening(case_name) + [bash_call(1, "python3 x.py"), bash_result(1, f"wrote: /w/{other}\n", 0)]
+            assert not wrote_grade_many(case_name, [trace])[0], (case_name, other)
 
 
 def test_running_the_command_inside_the_skill_folder_is_refused():

@@ -37,6 +37,8 @@ SKILL_COMMANDS: dict[str, tuple[str, list[str], str, int]] = {
                                           "--out", "lost.txt"], "lost.txt", 1),
     "task-pdf-boxes": ("verify.py", ["pdf", "pdf/proof.pdf", "--format", "boxes", "--out", "boxes.txt"], "boxes.txt", 1),
     "task-error-broken-fonts": ("fontindex.py", ["--font-dir", "fonts", "--format", "unreadable", "--out", "broken.txt"], "broken.txt", 0),
+    "task-memo-reportlab": ("fontcover.py", ["--file", "memo.txt", "--renderer", "reportlab", "--font-dir", "fonts",
+                                             "--format", "uncovered", "--out", "nofont.txt"], "nofont.txt", 1),
 }
 PYTHONS = [pytest.param(sys.executable, id="dev-python"),
            pytest.param(OLD_PYTHON, id="python-3.9", marks=pytest.mark.skipif(OLD_PYTHON is None, reason="no Python 3.9/3.10"))]
@@ -149,7 +151,67 @@ def test_the_uncovered_reason_names_the_font_reportlab_reads_differently(tmp_pat
     assert {"name": "Ilse Sans", "excluded_because": "reportlab_cmap"} in hokke["held_by"]
 
 
-@pytest.mark.parametrize("case", ["task-names-reportlab", "task-faces-reportlab", "task-error-broken-fonts"])
+def test_another_renderer_changes_the_memo_answer(tmp_path):
+    """Pillow uses the CFF Dalla and Brio face 1's (0, 4) table: only 𩸽 (LastResort only) is left."""
+    work = case_copy(tmp_path, "task-memo-reportlab")
+    script, args, answer, _ = SKILL_COMMANDS["task-memo-reportlab"]
+    args = [("pil" if a == "reportlab" else a) for a in args]
+    run_in(work, sys.executable, script, args, None, tmp_path)
+    assert (work / answer).read_text(encoding="utf-8") == "U+29E3D\n"
+
+
+def test_memo_traps_hold_in_the_real_renderers():
+    """Every memo trap checked with reportlab 5.1 itself, Pillow (FreeType) and fontTools.
+
+    Missing for reportlab: ※ ㉮ (glyph 0 in the glyf fonts, real only in the CFF Dalla), ℃ (CFF Dalla
+    only), 𤭢 (only in a table reportlab does not read), 𩸽 (LastResort only). Drawn by reportlab
+    although they look like traps: ♨ (glyf in a .otf), ㉠ (face 1 of a collection), 𡈽 (a font with
+    no Windows cmap table, whose full Unicode-platform table reportlab does read)."""
+    from fontTools.ttLib import TTCollection, TTFont as FtFont
+    from PIL import ImageFont
+    from reportlab.pdfbase.ttfonts import TTFError, TTFont as RlFont
+
+    fonts = EVALS / "task-memo-reportlab" / "fonts"
+    text = (EVALS / "task-memo-reportlab" / "memo.txt").read_text(encoding="utf-8")
+    needed = {ord(c) for c in text if c != "\n"}
+
+    # what reportlab itself can draw with every font file and face it accepts
+    drawn: set[int] = set()
+    refused = []
+    for path in sorted(fonts.iterdir()):
+        if path.name == "LastResort.ttf":
+            continue  # it "has" everything, as boxes
+        faces = len(TTCollection(str(path)).fonts) if path.suffix == ".ttc" else 1
+        for face in range(faces):
+            try:
+                rl = RlFont(f"Memo{path.stem}{face}", str(path), subfontIndex=face)
+            except TTFError:
+                refused.append(path.name)
+                continue
+            drawn |= {cp for cp, gid in rl.face.charToGlyph.items() if gid}
+    assert refused == ["Dalla-Sans.ttf"]  # CFF outlines, whatever the extension
+    assert [f"U+{cp:04X}" for cp in sorted(needed - drawn)] == EVAL_ANSWERS["task-memo-reportlab"]
+    assert {0x2668, 0x3260, 0x2123D} <= drawn  # ♨ ㉠ 𡈽
+
+    # Lumen has no Windows cmap table, and its (0, 4) table is the one reportlab reads
+    lumen = fonts / "Lumen-Book.ttf"
+    assert [(t.platformID, t.platEncID, t.format) for t in FtFont(str(lumen))["cmap"].tables] == [(0, 3, 4), (0, 4, 12)]
+    # Brio face 1: Pillow (FreeType) draws 𤭢, reportlab does not
+    brio = fonts / "Brio.ttc"
+    face1 = TTCollection(str(brio)).fonts[1]
+    assert [(t.platformID, t.platEncID, t.format) for t in face1["cmap"].tables] == [(0, 3, 4), (0, 4, 12), (3, 1, 4)]
+    pil = ImageFont.truetype(str(brio), 100, index=1)
+    assert pil.getlength("\U00024B62") == 100 and pil.getlength("가") == 50  # own glyph vs the 500-unit .notdef box
+    assert not RlFont("MemoBrioProbe", str(brio), subfontIndex=1).face.charToGlyph.get(0x24B62)
+    # ※ and ㉮ are listed in a format 4 range of the glyf fonts, but as glyph 0
+    for path, face, ch in ((fonts / "Kesta-Regular.ttf", 0, "※"), (brio, 0, "㉮")):
+        offset = face_offsets(path.read_bytes())[face]
+        for _p, _e, fmt, base in cmap_subtables(path.read_bytes(), offset):
+            if fmt == 4:
+                assert format4_lookup(path.read_bytes(), base, ord(ch)) == (True, 0), (path.name, ch)
+
+
+@pytest.mark.parametrize("case", ["task-names-reportlab", "task-faces-reportlab", "task-memo-reportlab", "task-error-broken-fonts"])
 def test_the_reportlab_view_of_every_glyf_font_matches_reportlab(case):
     """fontcover's reportlab view (renderer_view) gives exactly the characters reportlab maps to a real glyph."""
     import fontcover
